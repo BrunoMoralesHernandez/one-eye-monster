@@ -35,7 +35,9 @@ flowchart TB
     MAIN["main.py<br/>composición y arranque"]
     TUI["tui/app.py<br/>OneEyeMonsterApp"]
     MOCK["tui/mocks.py<br/>MockPredictionService"]
-    PORT["models/service.py<br/>PredictionService + DTOs + errores"]
+    CONTRACTS["models/contracts.py<br/>DTOs, TrafficState, PredictionService"]
+    ERRORS["models/errors.py<br/>PredictionError y subclases"]
+    VALIDATION["models/request_validation.py<br/>validador de ForecastRequest"]
     SERVICE["models/service.py<br/>TrafficPredictionService"]
     DATA["data/<br/>catálogo + Open-Meteo + caché"]
     FEATURES["features/<br/>calendario + TrafficFeaturePipeline"]
@@ -45,13 +47,19 @@ flowchart TB
     MAIN --> TUI
     MAIN --> SERVICE
     MAIN --> ARTIFACT
-    TUI --> PORT
-    MOCK -. implementa .-> PORT
-    SERVICE -. implementa .-> PORT
+    TUI --> CONTRACTS
+    TUI --> ERRORS
+    MOCK -. implementa .-> CONTRACTS
+    MOCK --> VALIDATION
+    MOCK --> ERRORS
+    SERVICE -. implementa .-> CONTRACTS
+    SERVICE --> VALIDATION
+    SERVICE --> ERRORS
     SERVICE --> DATA
     SERVICE --> FEATURES
     SERVICE --> PREDICTOR
     SERVICE --> ARTIFACT
+    PREDICTOR --> CONTRACTS
     PREDICTOR --> ARTIFACT
 ```
 
@@ -59,15 +67,27 @@ flowchart TB
 
 | Capa / módulo | Puede usar | Tiene prohibido usar |
 |---|---|---|
-| `tui/app.py` | `PredictionService`, DTOs y excepciones de `models.service`; `rich`, `textual`. | `data/`, `features/`, `models.inference`, `models.training`, `pandas`, clientes HTTP o archivos de modelos. |
-| `tui/mocks.py` | Contrato de `models.service` y datos fijos en memoria. | Red, caché en disco, datasets o modelos entrenados. |
-| `models/service.py` | Catálogo, cliente/caché meteorológica, pipeline de features, `TrafficPredictor` y metadatos del artefacto. | `tui/` (`rich`, `textual`), lectura de históricos crudos o entrenamiento. |
-| `models/inference.py` | Matriz de features ya preparada y objetos del `ModelArtifact`. | `tui/`, `data/`, red, caché, archivos o calendario. |
+| `tui/app.py` | `PredictionService`, DTOs de `models.contracts` y excepciones de `models.errors`; `rich`, `textual`. | `models.service`, `data/`, `features/`, `models.inference`, `models.training`, `pandas`, clientes HTTP o archivos de modelos. |
+| `tui/mocks.py` | Contrato de `models.contracts`, excepciones de `models.errors` y `models.request_validation`; datos fijos en memoria. | `models.service`, red, caché en disco, datasets o modelos entrenados. |
+| `models/contracts.py` | Solo tipos y protocolos: DTOs, `TrafficState`, `PredictionService`. | Cualquier otro módulo del proyecto, lógica de validación o implementación. |
+| `models/errors.py` | Solo jerarquía de excepciones de dominio. | Cualquier otro módulo del proyecto. |
+| `models/request_validation.py` | `models.contracts` y `models.errors`; reloj inyectado y zoneinfo. | `tui/`, red, caché, datasets o modelos. |
+| `models/service.py` | `models.contracts`, `models.errors`, `models.request_validation`, catálogo, cliente/caché meteorológica, pipeline de features, `TrafficPredictor` y metadatos del artefacto. | `tui/` (`rich`, `textual`), lectura de históricos crudos o entrenamiento. |
+| `models/inference.py` | `models.contracts` (solo `TrafficState`) y objetos del `ModelArtifact`. | `tui/`, `data/`, `models.service`, red, caché, archivos o calendario. |
 | `features/` | `pandas`, `numpy`, `scikit-learn` y calendario local. | `tui/`, llamadas de red o estimadores de `models/`. |
 | `data/` | `pandas`, `numpy`, archivos locales y Open-Meteo mediante caché. | `tui/`, `models/` o modificación de archivos crudos. |
 | `main.py` | Todos los módulos anteriores para cablear la aplicación al arrancar. | Lógica de negocio, cálculos de features o reglas de validación propias. |
 
-### 3.3 Mapa de DataFrames entre fases
+### 3.3 Flujo de arranque (`main.py`)
+
+1. Carga una sola vez el `ModelArtifact` y el catálogo de sensores.
+2. Construye `TrafficPredictionService` inyectando sus dependencias (cliente Open-Meteo con caché, pipeline, `TrafficPredictor` y reloj). Es el único componente que implementa la consulta real.
+3. Pasa a `OneEyeMonsterApp` el `PredictionService` y la tupla `(sensor_id, sensor_name)` de sensores soportados.
+4. En modo demo o test, entrega `MockPredictionService` en lugar del servicio real. Nunca se produce un cambio automático al mock si el servicio real falla.
+
+`main.py` solo compone dependencias; no contiene reglas de negocio. Los pasos internos de una consulta se describen en la [Spec 005](005-servicio-tui-e-integracion.md).
+
+### 3.4 Mapa de DataFrames entre fases
 
 Los datos tabulares nunca se convierten en listas de objetos Python. Cada tabla se valida al salir de su módulo productor:
 
@@ -84,7 +104,7 @@ Los datos tabulares nunca se convierten en listas de objetos Python. Cada tabla 
 
 ### 4.1 DTOs en Python 3.10+
 
-Definidos en `src/one_eye_monster/models/service.py`:
+Definidos en `src/one_eye_monster/models/contracts.py`:
 
 ```python
 from __future__ import annotations
@@ -159,12 +179,12 @@ class PredictionService(Protocol):
 
 1. **Intervalo semiabierto `[start_at, end_at)`:** una consulta de `09:00` a `11:00` devuelve dos puntos (`09:00` y `10:00`).
 2. **Zona horaria obligatoria:** se rechazan `datetime` sin zona (*naive*).
-3. **Sin horas ambiguas ni inexistentes:** si el usuario pasa una hora local de `Europe/Madrid` que no existe (salto de primavera) o que ocurre dos veces (cambio de otoño), se rechaza la petición antes de consultar red o modelos.
+3. **Horas inexistentes y ambiguas:** si la hora local de `Europe/Madrid` no existe (salto de primavera), se rechaza la petición antes de consultar red o modelos. Si la hora local es ambigua (cambio de otoño), la petición solo se acepta si su `fold` está especificado: `fold=0` es la primera ocurrencia (horario de verano) y `fold=1` la segunda (horario de invierno). El instante UTC resultante depende de ese `fold`. El servicio no elige ocurrencia por su cuenta.
 4. **Horas en punto y futuras:** tras convertir a UTC, minutos, segundos y microsegundos deben ser `0` (no se redondea en silencio). Además, `start_at < end_at` y `start_at` debe ser posterior al instante actual del reloj inyectado.
 
 ### 5.2 Excepciones de dominio
 
-La TUI solo necesita conocer estas cinco excepciones públicas:
+Definidas en `src/one_eye_monster/models/errors.py`. La TUI solo necesita conocer estas cinco excepciones públicas:
 
 ```python
 class PredictionError(Exception):
@@ -221,15 +241,15 @@ Si alguien solicita `datetime(2026, 3, 29, 2, 0, tzinfo=madrid_tz)` (hora inexis
 ## 8. Tests obligatorios
 
 1. **Invariantes de DTOs:** `frozen=True` impide reasignar campos; `state_probabilities` exige las 4 clases de `TrafficState`, suma 1 y no se comparte por referencia entre puntos; `delay_minutes_per_km` nunca es negativo.
-2. **Validación temporal y DST:** rechaza `datetime` *naive*, minutos distintos de cero, `start_at >= end_at`, fechas en el pasado, hora local inexistente de primavera y hora local ambigua de otoño (con `fold=0` y `fold=1`).
+2. **Validación temporal y DST:** rechaza `datetime` *naive*, minutos distintos de cero, `start_at >= end_at`, fechas en el pasado y hora local inexistente de primavera. Acepta la hora local ambigua de otoño con `fold=0` y con `fold=1`, y comprueba que ambas producen instantes UTC distintos (una hora de diferencia).
 3. **Semántica `[start_at, end_at)`:** comprueba que el número de puntos devueltos es exactamente `(end_utc - start_utc) / 1h`, con `start_at` incluido y `end_at` excluido.
 4. **Contrato común real / mock:** la misma batería de tests parametrizados pasa tanto contra `MockPredictionService` como contra `TrafficPredictionService` (usando dobles para clima y modelo).
 5. **Orden de orquestación sin efectos laterales:** si el request o el sensor son inválidos, el servicio falla con `InvalidForecastRequestError` o `UnknownSensorError` habiendo hecho **cero** llamadas al cliente meteorológico y al predictor.
-6. **Aislamiento de capas (imports):** test estático que verifica que `tui/` solo importa de `models.service` (nunca de `data/`, `features/` o `models.inference`) y que `models/inference.py` no importa clientes de red, caché ni TUI.
+6. **Aislamiento de capas (imports):** test estático que verifica que `tui/` solo importa de `models.contracts`, `models.errors` y `models.request_validation` (nunca de `models.service`, `data/`, `features/` o `models.inference`) y que `models/inference.py` no importa clientes de red, caché ni TUI.
 
 ## 9. Criterios de aceptación
 
-- [ ] **CA-001-1:** Los DTOs, `TrafficState`, `PredictionService` y las 5 excepciones existen en `models/service.py` con las firmas y tipos exactos de la sección 4.1.
+- [ ] **CA-001-1:** Los DTOs, `TrafficState` y `PredictionService` existen en `models/contracts.py`, las 5 excepciones en `models/errors.py` y el validador en `models/request_validation.py`, con las firmas y tipos exactos de la sección 4.1.
 - [ ] **CA-001-2:** Tanto `TrafficPredictionService` como `MockPredictionService` superan la misma batería de tests de contrato sin adaptadores intermedios.
 - [ ] **CA-001-3:** Las pruebas de validación temporal y cambios de hora (primavera/otoño) pasan al 100 % sin llamadas a red.
 - [ ] **CA-001-4:** Los tests de aislamiento de imports confirman que la TUI y el predictor cumplen la tabla de dependencias de la sección 3.2.
