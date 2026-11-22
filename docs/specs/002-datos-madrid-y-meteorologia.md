@@ -7,11 +7,11 @@
 
 Este documento explica cómo pasamos de los ficheros brutos a una **tabla limpia por sensor y hora**:
 
-- **Los datos originales no se tocan:** se guardan tal cual en `data/` con su huella SHA-256. El resultado limpio se escribe aparte en Parquet particionado por año y mes.
+- **Los datos originales no se tocan:** se guardan tal cual en `data/` y se registra la **huella SHA-256** de cada archivo (un código de 64 caracteres que cambia si el contenido cambia; sirve para detectar modificaciones). El resultado limpio se escribe aparte en Parquet particionado por año y mes.
 - **Filtro temprano de tráfico:** leemos los CSV mensuales por bloques (*chunks*) para no saturar la RAM. Solo nos quedamos con sensores `M30` y filas sin fallo (`error == 'N'`). Cualquier número negativo se convierte en `NaN`.
-- **De 15 minutos a 1 hora:** cada hora se resume calculando la **media** de sus cuartos de hora válidos (nunca la suma, porque `intensidad` ya viene en vehículos/hora) y anotando cuántos cuartos válidos hubo (`valid_15min_observations`).
-- **Clima híbrido (desde 2019):** para entrenar usamos primero las estaciones meteorológicas del Ayuntamiento de Madrid más cercanas al sensor, y rellenamos con Open-Meteo Archive lo que el Ayuntamiento no mide (`rain`, `visibility`, `weather_code`) o los huecos puntuales. Para predecir el futuro usamos siempre Open-Meteo Forecast.
-- **Caché obligatoria:** toda petición a Open-Meteo pasa por disco. El histórico guardado no caduca; las previsiones futuras caducan y nunca se reutilizan en silencio si están obsoletas (*stale*).
+- **De 15 minutos a 1 hora:** cada hora se resume calculando la **media** de sus cuartos de hora válidos (nunca la suma, porque `intensidad` ya viene en vehículos/hora) y anotando cuántos cuartos válidos hubo (`valid_15min_observations`). La marca de cada cuarto de hora indica el **fin** del periodo: la marca de las 08:00 cubre de 07:45 a 08:00 y se asigna a la hora de las 07:00.
+- **Clima híbrido (desde 2019):** para entrenar usamos primero las estaciones meteorológicas del Ayuntamiento de Madrid más cercanas al sensor, y rellenamos con **Open-Meteo Archive** (datos históricos ya cerrados) lo que el Ayuntamiento no mide (`rain`, `visibility`, `weather_code`) o los huecos puntuales. Para predecir el futuro usamos siempre **Open-Meteo Forecast** (previsiones que la API calcula para horas futuras).
+- **Caché obligatoria:** toda petición a Open-Meteo pasa por disco, con **un fichero por sensor y día**. El histórico guardado no caduca; las previsiones caducan a los 15 minutos y nunca se reutilizan en silencio si están obsoletas (*stale*, es decir, fuera de plazo).
 
 ---
 
@@ -46,7 +46,7 @@ Componentes incluidos:
 | Estaciones meteorológicas | Ubicación de estaciones municipales | [datos.madrid.es — Estaciones meteorológicas](https://datos.madrid.es/dataset/300360-0-meteorologicos-estaciones) |
 | Open-Meteo Archive / Forecast | Complemento histórico y previsión futura | [open-meteo.com/en/docs](https://open-meteo.com/en/docs) |
 
-Cada archivo descargado se registra en un manifiesto local con su URL exacta, fecha de descarga y hash `SHA-256`.
+Cada archivo descargado se registra en un manifiesto local, `data/manifest.csv`, con una fila por archivo: URL exacta, fecha de descarga y huella SHA-256.
 
 ### 3.2 Tablas de salida (`DataFrame`)
 
@@ -57,7 +57,7 @@ Los nombres de columna, tipos y unidades siguen las tablas de `PLAN.md` (seccion
 3. **Dataset horario integrado** (clave única `sensor_id` + `hour_utc`):
    - **Tráfico:** `local_datetime`, medias horarias de las 4 variables y `valid_15min_observations` (`Int8`, de 1 a 4).
    - **Clima:** `temperature_c`, `precipitation_mm`, `rain_mm`, `visibility_m`, `wind_speed_kmh` (`float32`) y `weather_code` (`Int16`).
-   - **Trazabilidad:** `weather_source` (`madrid_municipal` u `open_meteo`), `source_location_id`, `weather_match_distance_minutes` (`Int16`) y `station_distance_km` (`float32`).
+   - **Trazabilidad:** `source_location_id`, `weather_match_distance_minutes` (`Int16`), `station_distance_km` (`float32`) y `municipal_fields_count` (`Int8`, de 0 a 3: número de variables de temperatura, precipitación y viento que vienen de estaciones municipales en esa hora).
 
 ## 4. Reglas de procesamiento y casos de error
 
@@ -68,29 +68,36 @@ Los nombres de columna, tipos y unidades siguen las tablas de `PLAN.md` (seccion
 3. **Filtro de calidad:** se descartan de inmediato filas no `M30` o con `error != 'N'`. En las 4 medidas numéricas, cualquier valor `< 0` pasa a `NaN` (el valor `0` sí se conserva en esta fase).
 4. **Duplicados `(sensor_id, instante_utc)`:** si son copias idénticas, se deja una; si tienen valores distintos en conflicto, se descartan ambas y se anota en el informe de calidad.
 5. **Conversión a UTC y agregación:**
-   - La fecha local (`Europe/Madrid`) se convierte a UTC antes de agrupar por hora. Las horas locales inexistentes o ambiguas que no puedan desambiguarse se ponen en cuarentena.
-   - *Nota previa a H2:* al perfilar las muestras reales se confirmará si la marca de 15 minutos indica inicio o fin del cuarto de hora y se fijará en configuración.
+   - **Convención temporal:** la marca de cada cuarto de hora indica el **fin** del periodo. Cada marca `t` pertenece a la hora que empieza en `floor(t − 1 s)`: la marca 08:00 pertenece a la hora 07:00 y la marca 08:15 a la hora 08:00.
+   - **Horas ambiguas (cambio de otoño):** la marca temporal no incluye `fold`, así que se asigna según el orden de aparición en el fichero. La primera aparición de la hora ambigua recibe `fold=0`; la segunda, que aparece tras el retroceso de 03:00 a 02:00, recibe `fold=1`. Si el orden no es coherente (por ejemplo, no hay retroceso o aparecen más de dos ocurrencias), esa franja se pone en cuarentena y se anota en el informe de calidad. Los huecos de datos no afectan a la regla, que se basa en la secuencia de marcas existentes.
+   - Las horas locales inexistentes (salto de primavera) no deberían aparecer en los datos; si aparecen, se ponen en cuarentena.
+   - La fecha local se convierte a UTC antes de agrupar por hora.
    - Para cada `(sensor_id, hour_utc)` se calcula la **media aritmética** de los valores válidos de cada magnitud y se cuenta `valid_15min_observations`.
    - Solo son elegibles las horas con `valid_15min_observations >= min_valid_15min_observations` (umbral configurable de 1 a 4, fijado tras el análisis de calidad inicial).
 
 ### 4.2 Cruce meteorológico híbrido
 
-1. **Asignación geográfica:** cada sensor M30 se asocia a su estación municipal más cercana con coordenadas válidas (`NearestWeatherStationResolver`), guardando la distancia en `station_distance_km`.
+1. **Asignación geográfica:** cada sensor M30 se asocia a su estación municipal más cercana con coordenadas válidas (`NearestWeatherStationResolver`), guardando la distancia en `station_distance_km`. **Distancia máxima:** 15 km (`max_station_distance_km`). Si la estación más cercana está más lejos, el sensor no se cruza con estaciones municipales y sus horas usan solo Open-Meteo (`municipal_fields_count = 0`).
 2. **Prioridad de fuentes en histórico:**
    - Se usan primero las variables medidas por la estación municipal (`temperature_c`, `precipitation_mm`, `wind_speed_kmh`).
    - Open-Meteo Archive rellena las variables que el Ayuntamiento no ofrece (`rain_mm`, `visibility_m`, `weather_code`) y los huecos puntuales.
    - **Prohibido mezclar conceptos:** la precipitación municipal nunca se copia en `rain_mm`, ni se inventan `visibility_m` o `weather_code`.
-   - Si una fila usa al menos un dato municipal, `weather_source` es `madrid_municipal` (y se guarda qué campo vino de qué fuente en el informe/linaje del dataset); si todo procede de Open-Meteo, es `open_meteo`.
-3. **Tolerancia temporal:** el cruce por `hour_utc` exige una diferencia máxima de **30 minutos** (`weather_match_distance_minutes <= 30`). En caso de empate, se prefiere el instante anterior.
-4. **Cobertura mínima (Hito H2):** al menos el **95 %** de las horas de tráfico elegibles deben quedar con su contexto meteorológico completo. Si es menor, H2 se detiene hasta revisar y aprobar una excepción documentada.
+   - `municipal_fields_count` indica cuántas de las tres variables municipales vienen de la estación en esa hora. El detalle de qué campo se rellenó con Open-Meteo queda registrado en el informe de calidad.
+3. **Tolerancia temporal:** el cruce por `hour_utc` exige una diferencia máxima de **30 minutos** (`weather_match_distance_minutes <= 30`). En caso de empate, se prefiere el instante anterior. La convención temporal de las observaciones municipales horarias debe confirmarse antes de fijar esta tolerancia.
+4. **Cobertura mínima (Hito H2):** al menos el **95 %** de las horas de tráfico elegibles deben quedar con su contexto meteorológico completo. Si es menor, H2 se detiene hasta revisar y aprobar una excepción documentada. La excepción registra: porcentaje alcanzado, causa, sensores y horas afectados, impacto en el dataset y aprobación explícita del usuario.
+
+> **Pendiente de decisión (opción A):** el entrenamiento usará previsiones históricas de Open-Meteo en lugar de observaciones municipales, para que el modelo vea el mismo tipo de dato que en producción. Si se aplica, los datos municipales dejarían de ser variables de entrenamiento, y esta sección y la tabla de la sección 3.2 deberán reescribirse. Antes hay que confirmar que Open-Meteo ofrece previsiones históricas para el periodo y las variables necesarias.
 
 ### 4.3 Caché de Open-Meteo (`FileWeatherCache`)
 
-- **Clave única (SHA-256):** combina tipo (`archive` vs `forecast`), coordenadas, rango UTC, lista de variables, unidades y versión de esquema.
+- **Clave única (SHA-256):** combina tipo (`archive` o `forecast`), coordenadas del sensor, día UTC, lista de variables, unidades y versión de esquema.
+- **Estructura:** un fichero JSON por sensor, día y tipo. Dentro se guardan las 24 horas del día con las variables pedidas.
+- **Consulta parcial:** si el fichero del día ya existe, solo se piden a Open-Meteo las horas que faltan. Así, dos consultas de franjas solapadas (por ejemplo, 09:00–11:00 y 10:00–12:00) comparten las horas ya descargadas.
+- **Primera consulta:** si el fichero del sensor y día no existe, se pide a Open-Meteo y se guarda.
 - **Escritura atómica:** se escribe en un fichero temporal y se renombra para evitar JSON corruptos a mitad de escritura.
 - **Caducidad:**
   - `archive` (histórico cerrado): no caduca mientras coincidan clave y checksum.
-  - `forecast` (previsión futura): caduca según `forecast_ttl_minutes` (por defecto 15 min). Si una previsión ha caducado y falla la red al renovarla, se lanza error de clima no disponible; **nunca se devuelve una previsión caducada como si fuera actual**.
+  - `forecast` (previsión futura): cada bloque de horas guarda su fecha de descarga y caduca según `forecast_ttl_minutes` (por defecto 15 min). Cuando caduca, se vuelve a pedir el bloque completo de horas necesarias y se reescribe; no se renueva el día entero. Si la renovación falla por red, se lanza error de clima no disponible; **nunca se devuelve una previsión caducada como si fuera actual**.
 
 ### 4.4 Resumen de errores y cuarentena
 
@@ -99,48 +106,53 @@ Los nombres de columna, tipos y unidades siguen las tablas de `PLAN.md` (seccion
 | Hash SHA-256 distinto al del manifiesto o columna obligatoria ausente | Aborta la lectura de ese archivo. |
 | Registro no `M30` o `error != 'N'` | Se descarta antes de acumular en memoria. |
 | Medida de tráfico negativa (`< 0`) | Se convierte a `NaN` en esa columna. |
-| Duplicado con valores contradictorios o fecha DST ambigua sin resolver | Se excluye esa clave horaria y se registra en el informe de calidad. |
+| Duplicado con valores contradictorios | Se excluye esa clave horaria y se registra en el informe de calidad. |
+| Hora ambigua sin orden coherente de marcas, u hora inexistente | Se pone en cuarentena esa franja y se registra en el informe de calidad. |
+| Sensor con estación a más de 15 km | Sus horas usan solo Open-Meteo y se registra en el informe. |
 | Cobertura meteorológica `< 95 %` sobre horas elegibles | Bloquea el cierre del hito H2. |
 | Caché corrupta o forecast caducado sin red disponible | Invalida la entrada y falla con error explícito (`WeatherUnavailableError` en consulta). |
 
 ## 5. Dependencias
 
 - Stack aprobado: Python 3.10+, `pandas`, `numpy`, biblioteca estándar (`hashlib`, `json`, `zoneinfo`, `pathlib`, `urllib`).
-- Cualquier librería adicional para conversión de coordenadas UTM a latitud/longitud (como `pyproj`) o motor Parquet no presente en el entorno requerirá autorización explícita del usuario antes de instalarse.
+- **`pyarrow` (pendiente de autorización):** es el motor que necesita pandas para leer y escribir Parquet, el formato de salida de la sección 3.2. Se propone añadirla al stack de `AGENTS.md`.
+- **`pyproj` (condicional, pendiente de comprobar):** solo se necesita si el catálogo de estaciones no usa las mismas coordenadas UTM que el catálogo de sensores. Si hace falta, requiere autorización explícita antes de instalarse.
 
 ## 6. Ejemplo práctico: de 15 minutos a 1 hora
 
-Cuatro lecturas de un sensor M30 el `2024-01-15` entre las `08:00` y las `08:45` (`Europe/Madrid`, que corresponde a `07:00 UTC`), todas con `error == 'N'`:
+Cuatro lecturas de un sensor M30 el `2024-01-15` (`Europe/Madrid`, UTC+1), todas con `error == 'N'`. La marca indica el fin del periodo:
 
-| Hora local | `intensity_vph` | `occupancy_pct` | `road_load` | `avg_speed_kmh` |
-|---|---:|---:|---:|---:|
-| 08:00 | 400 | 10 | 20 | 50 |
-| 08:15 | 800 | 20 | 40 | 40 |
-| 08:30 | 1200 | 30 | 60 | 30 |
-| 08:45 | 600 | 15 | 30 | -1 *(ausente)* |
+| Marca local | Periodo que cubre | `intensity_vph` | `occupancy_pct` | `road_load` | `avg_speed_kmh` | Hora asignada (local) |
+|---|---|---:|---:|---:|---:|---|
+| 08:00 | 07:45–08:00 | 400 | 10 | 20 | 50 | 07:00 |
+| 08:15 | 08:00–08:15 | 800 | 20 | 40 | 40 | 08:00 |
+| 08:30 | 08:15–08:30 | 1200 | 30 | 60 | 30 | 08:00 |
+| 08:45 | 08:30–08:45 | 600 | 15 | 30 | -1 *(ausente)* | 08:00 |
 
-Resultado agregado para `hour_utc = 2024-01-15 07:00Z`:
-- `intensity_vph` = `(400 + 800 + 1200 + 600) / 4` = **750.0** (media, no 3000).
-- `occupancy_pct` = **18.75**
-- `road_load` = **37.5**
-- `avg_speed_kmh` = `(50 + 40 + 30) / 3` = **40.0** (el `-1` se convirtió en `NaN` y no promedia como número).
-- `valid_15min_observations` = **4**.
+Resultados agregados:
+- **Hora 07:00 local (`2024-01-15 06:00Z`):** un solo cuarto de hora válido, así que `valid_15min_observations = 1`. Con un umbral de 2 cuartos, esta hora no sería elegible.
+- **Hora 08:00 local (`2024-01-15 07:00Z`):**
+  - `intensity_vph` = `(800 + 1200 + 600) / 3` = **866.67** (media, no suma).
+  - `occupancy_pct` = `(20 + 30 + 15) / 3` = **21.67**.
+  - `road_load` = `(40 + 60 + 30) / 3` = **43.33**.
+  - `avg_speed_kmh` = `(40 + 30) / 2` = **35.0** (el `-1` se convierte en `NaN` y no entra en la media).
+  - `valid_15min_observations` = **3**.
 
 ## 7. Tests obligatorios
 
 1. **Filtrado y negativos:** descarta filas con `tipo_elem != 'M30'` o `error != 'N'`, convierte negativos a `NaN` y mantiene los ceros.
 2. **Variantes y lectura por chunks:** unifica `id`/`idelem` y produce exactamente el mismo agregado horario leyendo un archivo de golpe o partido en chunks que cortan una hora por la mitad.
 3. **Duplicados:** elimina duplicados exactos sin inflar `valid_15min_observations` y envía a cuarentena los duplicados con valores contradictorios.
-4. **Agregación por medias:** verifica con el ejemplo de la sección 6 que `intensity_vph` se promedia y que un `NaN` en `avg_speed_kmh` solo reduce el denominador de esa columna.
-5. **Zonas horarias y DST:** convierte `Europe/Madrid` a `hour_utc` manteniendo separadas las dos horas UTC del cambio de otoño y rechazando horas locales inexistentes de primavera.
-6. **Cruce meteorológico y separación de variables:** asigna la estación más cercana, respeta la tolerancia de $\le 30$ minutos, no copia precipitación municipal en `rain_mm` y deja `visibility_m`/`weather_code` en `NaN` si Open-Meteo no los aporta.
+4. **Agregación por medias y convención temporal:** verifica con el ejemplo de la sección 6 que la marca 08:00 pertenece a la hora de las 07:00, que `intensity_vph` se promedia y que un `NaN` en `avg_speed_kmh` solo reduce el denominador de esa columna.
+5. **Zonas horarias y DST:** convierte `Europe/Madrid` a `hour_utc` asignando `fold=0` y `fold=1` a las dos ocurrencias de la hora ambigua de otoño según el orden de las marcas, mantiene separadas las dos horas UTC resultantes, pone en cuarentena las secuencias sin retroceso coherente y tolera huecos de datos en esa franja.
+6. **Cruce meteorológico y separación de variables:** asigna la estación más cercana, respeta la tolerancia de $\le 30$ minutos, aplica el límite de 15 km, no copia precipitación municipal en `rain_mm`, deja `visibility_m`/`weather_code` en `NaN` si Open-Meteo no los aporta y calcula `municipal_fields_count` correctamente.
 7. **Cálculo de cobertura ($\ge 95\\%$):** calcula el porcentaje sobre las horas de tráfico elegibles sin eliminar del denominador las horas en las que falle el clima.
-8. **Caché Open-Meteo:** comprueba con reloj y red simulados que un *hit* vigente no hace peticiones HTTP, que `archive` y `forecast` tienen claves/caducidad distintas, que una escritura a medias no corrompe el archivo anterior y que un `forecast` caducado no se devuelve como vigente.
+8. **Caché Open-Meteo:** comprueba con reloj y red simulados que un *hit* vigente no hace peticiones HTTP, que dos franjas solapadas reutilizan las horas ya guardadas y solo piden las que faltan, que `archive` y `forecast` tienen claves/caducidad distintas, que una escritura a medias no corrompe el archivo anterior y que un bloque de `forecast` caducado no se devuelve como vigente.
 
 ## 8. Criterios de aceptación
 
-- [ ] **CA-002-1:** Existe un manifiesto con URL, fecha y SHA-256 de los archivos crudos utilizados, y los originales en `data/` permanecen intactos.
+- [ ] **CA-002-1:** Existe un manifiesto (`data/manifest.csv`) con URL, fecha y SHA-256 de los archivos crudos utilizados, y los originales en `data/` permanecen intactos.
 - [ ] **CA-002-2:** La ingesta procesa los datos por meses/chunks y genera el dataset horario en Parquet particionado cumpliendo los esquemas y tipos de la sección 3.2.
-- [ ] **CA-002-3:** Queda documentada con evidencia de los datos reales la convención de marca temporal de 15 minutos y el valor elegido para `min_valid_15min_observations`.
+- [ ] **CA-002-3:** Queda documentada, con evidencia de los datos reales, la convención de marca temporal de 15 minutos (fin del periodo) y el valor elegido para `min_valid_15min_observations`.
 - [ ] **CA-002-4:** El informe de calidad del hito H2 acredita una cobertura meteorológica $\ge 95\\%$ sobre registros elegibles (o cuenta con una excepción documentada y aprobada por el usuario).
 - [ ] **CA-002-5:** Todos los tests de la sección 7 pasan en local sin realizar llamadas reales a Internet.
