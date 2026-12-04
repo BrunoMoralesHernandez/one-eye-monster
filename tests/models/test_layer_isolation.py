@@ -152,4 +152,22 @@ def test_inference_layer_respects_dependency_boundaries() -> None:
             )
 
 
+def test_service_layer_never_imports_tui_or_training() -> None:
+    """models/service.py no puede importar tui/ (rich, textual) ni models.training."""
+    service_file = PKG_ROOT / "models" / "service.py"
+    forbidden_external_roots = {"rich", "textual"}
+    for mod in _extract_imported_modules(service_file):
+        root = mod.split(".", maxsplit=1)[0]
+        assert root not in forbidden_external_roots, (
+            f"service.py importa una dependencia visual prohibida: {mod}"
+        )
+        assert not mod.startswith("one_eye_monster.tui"), (
+            f"service.py no puede importar de tui/: {mod}"
+        )
+        assert not mod.startswith("one_eye_monster.models.training"), (
+            f"service.py no puede importar de models.training: {mod}"
+        )
+
+
+
 
