@@ -215,7 +215,7 @@ def test_forecast_point_rejects_invalid_probabilities(
 def test_forecast_point_rejects_invalid_delay(bad_delay: float) -> None:
     """Rechaza delay_minutes_per_km negativo, no finito o booleano."""
     t0 = datetime(2026, 7, 15, 7, 0, tzinfo=timezone.utc)
-    with pytest.raises(ValueError):
+    with pytest.raises((ValueError, TypeError)):
         ForecastPoint(
             timestamp=t0,
             traffic_state=TrafficState.MODERADO,

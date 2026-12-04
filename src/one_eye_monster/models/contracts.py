@@ -87,7 +87,7 @@ class ForecastPoint:
             raise ValueError("ForecastPoint.timestamp debe incluir zona horaria.")
 
         if not isinstance(self.traffic_state, TrafficState):
-            raise ValueError("ForecastPoint.traffic_state debe ser una instancia de TrafficState.")
+            raise TypeError("ForecastPoint.traffic_state debe ser una instancia de TrafficState.")
 
         expected_states = set(TrafficState)
         if set(self.state_probabilities.keys()) != expected_states:
@@ -100,7 +100,7 @@ class ForecastPoint:
         for state in TrafficState:
             raw_prob = self.state_probabilities[state]
             if isinstance(raw_prob, bool) or not isinstance(raw_prob, (int, float)):
-                raise ValueError(f"Probabilidad inválida para {state.name}: {raw_prob!r}.")
+                raise TypeError(f"Probabilidad inválida para {state.name}: {raw_prob!r}.")
             prob = float(raw_prob)
             if not math.isfinite(prob) or prob < 0.0 or prob > 1.0:
                 raise ValueError(
@@ -128,13 +128,13 @@ class ForecastPoint:
         if isinstance(self.delay_minutes_per_km, bool) or not isinstance(
             self.delay_minutes_per_km, (int, float)
         ):
-            raise ValueError("delay_minutes_per_km debe ser un número finito >= 0.0.")
+            raise TypeError("delay_minutes_per_km debe ser un número finito >= 0.0.")
         delay = float(self.delay_minutes_per_km)
         if not math.isfinite(delay) or delay < 0.0:
             raise ValueError("delay_minutes_per_km debe ser un float finito >= 0.0.")
 
         if not isinstance(self.warnings, tuple):
-            raise ValueError("warnings debe ser una tupla de códigos en snake_case.")
+            raise TypeError("warnings debe ser una tupla de códigos en snake_case.")
         seen_warnings: set[str] = set()
         for code in self.warnings:
             if not isinstance(code, str) or not _WARNING_CODE_PATTERN.match(code):
@@ -172,7 +172,7 @@ class ForecastResult:
             raise ValueError("ForecastResult.generated_at debe incluir zona horaria.")
 
         if not isinstance(self.points, tuple):
-            raise ValueError("ForecastResult.points debe ser una tupla de ForecastPoint.")
+            raise TypeError("ForecastResult.points debe ser una tupla de ForecastPoint.")
 
         previous_utc: datetime | None = None
         for point in self.points:

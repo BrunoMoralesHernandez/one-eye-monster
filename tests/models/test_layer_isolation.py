@@ -85,3 +85,19 @@ def test_tui_layer_respects_dependency_boundaries() -> None:
                 assert mod.startswith(allowed_internal_prefixes), (
                     f"{py_file.name} viola el aislamiento de capas importando: {mod}"
                 )
+
+
+def test_data_layer_never_imports_models_or_tui() -> None:
+    """data/ no puede importar de models/ ni de tui/ según Spec 001 §3.2."""
+    data_files = sorted((PKG_ROOT / "data").rglob("*.py"))
+    assert data_files, "Debe existir al menos un fichero en src/one_eye_monster/data/."
+
+    for py_file in data_files:
+        for mod in _internal_imports(py_file):
+            assert not mod.startswith("one_eye_monster.models"), (
+                f"{py_file.name} no puede importar de models/: {mod}"
+            )
+            assert not mod.startswith("one_eye_monster.tui"), (
+                f"{py_file.name} no puede importar de tui/: {mod}"
+            )
+
