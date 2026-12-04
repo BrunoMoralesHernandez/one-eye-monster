@@ -1,1 +1,25 @@
 *.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Project data and serialized models (tracked via .gitkeep only)
+data/*
+!data/.gitkeep
+models/*
+!models/.gitkeep
