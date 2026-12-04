@@ -122,3 +122,34 @@ def test_features_layer_respects_dependency_boundaries() -> None:
             )
 
 
+def test_inference_layer_respects_dependency_boundaries() -> None:
+    """models/inference.py no puede importar red, caché, disco, calendario, data ni TUI."""
+    inference_file = PKG_ROOT / "models" / "inference.py"
+    forbidden_external_roots = {
+        "urllib",
+        "http",
+        "requests",
+        "httpx",
+        "pathlib",
+        "rich",
+        "textual",
+        "zoneinfo",
+    }
+    allowed_internal = {
+        "one_eye_monster.models.contracts",
+        "one_eye_monster.models.errors",
+        "one_eye_monster.models.artifact",
+    }
+
+    for mod in _extract_imported_modules(inference_file):
+        root = mod.split(".", maxsplit=1)[0]
+        assert root not in forbidden_external_roots, (
+            f"inference.py importa una dependencia prohibida: {mod}"
+        )
+        if mod == "one_eye_monster" or mod.startswith("one_eye_monster."):
+            assert mod in allowed_internal, (
+                f"inference.py viola el aislamiento de capas importando: {mod}"
+            )
+
+
+
