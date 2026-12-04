@@ -101,3 +101,24 @@ def test_data_layer_never_imports_models_or_tui() -> None:
                 f"{py_file.name} no puede importar de tui/: {mod}"
             )
 
+
+def test_features_layer_respects_dependency_boundaries() -> None:
+    """features/ no puede importar de tui/, models/ ni librerías de red (Spec 001 §3.2)."""
+    forbidden_external_roots = {"urllib", "http", "requests", "httpx", "rich", "textual"}
+    feature_files = sorted((PKG_ROOT / "features").rglob("*.py"))
+    assert feature_files, "Debe existir al menos un fichero en src/one_eye_monster/features/."
+
+    for py_file in feature_files:
+        for mod in _extract_imported_modules(py_file):
+            root = mod.split(".", maxsplit=1)[0]
+            assert root not in forbidden_external_roots, (
+                f"{py_file.name} importa una dependencia prohibida para features/: {mod}"
+            )
+            assert not mod.startswith("one_eye_monster.models"), (
+                f"{py_file.name} no puede importar de models/: {mod}"
+            )
+            assert not mod.startswith("one_eye_monster.tui"), (
+                f"{py_file.name} no puede importar de tui/: {mod}"
+            )
+
+
