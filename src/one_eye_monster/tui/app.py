@@ -25,10 +25,10 @@ from one_eye_monster.models.request_validation import MADRID_TZ
 DEFAULT_SEGMENT_DISTANCE_KM: float = 5.0
 
 TRAFFIC_STATE_LABELS: dict[TrafficState, str] = {
-    TrafficState.FLUIDO: "Fluido",
-    TrafficState.MODERADO: "Moderado",
-    TrafficState.DENSO: "Denso",
-    TrafficState.RETENCION: "Retención",
+    TrafficState.FLUIDO: "Free Flow",
+    TrafficState.MODERADO: "Moderate",
+    TrafficState.DENSO: "Heavy",
+    TrafficState.RETENCION: "Congested",
 }
 
 TRAFFIC_STATE_STYLES: dict[TrafficState, str] = {
@@ -40,20 +40,20 @@ TRAFFIC_STATE_STYLES: dict[TrafficState, str] = {
 
 WARNING_MESSAGES: dict[str, str] = {
     "weather_temperature_missing": (
-        "Temperatura no publicada; se usó el valor imputado del modelo."
+        "Temperature not available; model-imputed value used."
     ),
     "weather_precipitation_missing": (
-        "Precipitación no publicada; se usó el valor imputado del modelo."
+        "Precipitation not available; model-imputed value used."
     ),
-    "weather_rain_missing": "Lluvia no publicada; se usó el valor imputado del modelo.",
+    "weather_rain_missing": "Rain not available; model-imputed value used.",
     "weather_visibility_missing": (
-        "Visibilidad no publicada; se usó el valor imputado del modelo."
+        "Visibility not available; model-imputed value used."
     ),
     "weather_wind_speed_missing": (
-        "Viento no publicado; se usó el valor imputado del modelo."
+        "Wind speed not available; model-imputed value used."
     ),
     "weather_code_missing": (
-        "Código meteorológico no publicado; se usó la categoría de ausente."
+        "Weather code not available; missing category used."
     ),
 }
 
@@ -78,7 +78,7 @@ def parse_madrid_datetime(raw_value: str, field_label: str) -> datetime:
     cleaned = raw_value.strip()
     if not cleaned:
         raise InvalidForecastRequestError(
-            f"Debe indicar {field_label} con formato YYYY-MM-DD HH:MM (Europe/Madrid)."
+            f"Please enter {field_label} using format YYYY-MM-DD HH:MM (Europe/Madrid)."
         )
 
     normalized = cleaned[:-1] + "+00:00" if cleaned.endswith("Z") else cleaned
@@ -86,8 +86,8 @@ def parse_madrid_datetime(raw_value: str, field_label: str) -> datetime:
         parsed = datetime.fromisoformat(normalized)
     except ValueError as exc:
         raise InvalidForecastRequestError(
-            f"Formato de fecha inválido en {field_label}: '{cleaned}'. "
-            "Use YYYY-MM-DD HH:MM (opcionalmente con +01:00 o +02:00)."
+            f"Invalid date format for {field_label}: '{cleaned}'. "
+            "Use YYYY-MM-DD HH:MM (optionally with +01:00 or +02:00)."
         ) from exc
 
     if parsed.tzinfo is None:
@@ -110,18 +110,18 @@ def parse_segment_distance_km(raw_value: str) -> float:
     cleaned = raw_value.strip().replace(",", ".")
     if not cleaned:
         raise InvalidForecastRequestError(
-            "Debe indicar la distancia del tramo en km (mayor que 0)."
+            "Please enter a segment distance in km (greater than 0)."
         )
     try:
         distance = float(cleaned)
     except ValueError as exc:
         raise InvalidForecastRequestError(
-            f"Distancia inválida: '{raw_value.strip()}'. Introduzca un número positivo en km."
+            f"Invalid distance: '{raw_value.strip()}'. Enter a positive number in km."
         ) from exc
 
     if not math.isfinite(distance) or distance <= 0.0:
         raise InvalidForecastRequestError(
-            "La distancia del tramo en km debe ser un número finito mayor que 0."
+            "Segment distance in km must be a finite number greater than 0."
         )
     return distance
 
@@ -142,12 +142,12 @@ def format_madrid_hour_with_offset(ts: datetime) -> str:
 
 def format_weather_summary(summary: WeatherSummary, has_warnings: bool) -> str:
     """Formatea un resumen meteorológico compacto para la tabla horaria."""
-    temp_str = f"{summary.temperature_c:.1f} °C" if summary.temperature_c is not None else "N/D"
+    temp_str = f"{summary.temperature_c:.1f} °C" if summary.temperature_c is not None else "N/A"
     precip_str = (
-        f"{summary.precipitation_mm:.1f} mm" if summary.precipitation_mm is not None else "N/D"
+        f"{summary.precipitation_mm:.1f} mm" if summary.precipitation_mm is not None else "N/A"
     )
     vis_str = (
-        f"vis. {summary.visibility_m:.0f} m" if summary.visibility_m is not None else "vis. N/D"
+        f"vis. {summary.visibility_m:.0f} m" if summary.visibility_m is not None else "vis. N/A"
     )
     suffix = " [!]" if has_warnings else ""
     return f"{temp_str}, {precip_str}, {vis_str}{suffix}"
@@ -161,7 +161,7 @@ def format_warnings_block(points: tuple[ForecastPoint, ...]) -> str:
             continue
         local_hour = point.timestamp.astimezone(MADRID_TZ).strftime("%H:%M")
         for code in point.warnings:
-            message = WARNING_MESSAGES.get(code, f"Aviso de calidad: {code}.")
+            message = WARNING_MESSAGES.get(code, f"Quality warning: {code}.")
             lines.append(f"[!] {local_hour} — {message}")
     return "\n".join(lines)
 
@@ -170,7 +170,7 @@ class OneEyeMonsterApp(App[None]):
     """Aplicación TUI desacoplada que consume exclusivamente ``PredictionService``."""
 
     TITLE = "O.N.E. E.Y.E. M.O.N.S.T.E.R."
-    SUB_TITLE = "Predicción de tráfico y demoras en la M-30 (Madrid)"
+    SUB_TITLE = "M-30 Traffic & Delay Forecasting (Madrid)"
 
     CSS = """
     Screen {
@@ -238,8 +238,8 @@ class OneEyeMonsterApp(App[None]):
     """
 
     BINDINGS: ClassVar[list[tuple[str, str, str]]] = [
-        ("ctrl+q", "quit", "Salir"),
-        ("ctrl+r", "run_query", "Consultar"),
+        ("ctrl+q", "quit", "Quit"),
+        ("ctrl+r", "run_query", "Predict"),
     ]
 
     def __init__(
@@ -284,40 +284,40 @@ class OneEyeMonsterApp(App[None]):
 
         with Vertical(id="form-box"):
             with Horizontal(classes="form-row"):
-                yield Label("Sensor M-30:", classes="field-label")
+                yield Label("M-30 Sensor:", classes="field-label")
                 yield Select(
                     options,
                     value=initial_sensor,
                     allow_blank=not bool(options),
-                    prompt="Seleccione un sensor M-30",
+                    prompt="Select an M-30 sensor",
                     id="sensor-select",
                 )
             with Horizontal(classes="form-row"):
-                yield Label("Inicio [incluido, Madrid]:", classes="field-label")
+                yield Label("Start [inclusive, Madrid]:", classes="field-label")
                 yield Input(
                     value=self._default_start,
                     placeholder="YYYY-MM-DD HH:MM (Europe/Madrid)",
                     id="start-input",
                 )
             with Horizontal(classes="form-row"):
-                yield Label("Fin [excluido, Madrid]:", classes="field-label")
+                yield Label("End [exclusive, Madrid]:", classes="field-label")
                 yield Input(
                     value=self._default_end,
                     placeholder="YYYY-MM-DD HH:MM (Europe/Madrid)",
                     id="end-input",
                 )
             with Horizontal(classes="form-row"):
-                yield Label("Distancia M-30 (km):", classes="field-label")
+                yield Label("M-30 Distance (km):", classes="field-label")
                 yield Input(
                     value=f"{self._default_distance_km:g}",
-                    placeholder="km (ej. 5)",
+                    placeholder="km (e.g. 5)",
                     id="distance-input",
                 )
-                yield Button("Consultar predicción", id="predict-button", variant="primary")
+                yield Button("Run Forecast", id="predict-button", variant="primary")
 
         yield Static("", id="error-panel")
         yield Static(
-            "Seleccione un sensor y una franja horaria futura para consultar.",
+            "Select a sensor and a future time range to run a forecast.",
             id="result-header",
         )
         yield DataTable(id="forecast-table")
@@ -328,14 +328,14 @@ class OneEyeMonsterApp(App[None]):
         """Configura las columnas de la tabla horaria al montar la pantalla."""
         table = self.query_one("#forecast-table", DataTable)
         table.add_columns(
-            "Hora local (Madrid)",
-            "Estado",
-            "Fluido",
-            "Moderado",
-            "Denso",
-            "Retención",
-            "Demora (+min)",
-            "Clima / Avisos",
+            "Local Time (Madrid)",
+            "State",
+            "Free Flow",
+            "Moderate",
+            "Heavy",
+            "Congested",
+            "Delay (+min)",
+            "Weather / Warnings",
         )
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -353,10 +353,10 @@ class OneEyeMonsterApp(App[None]):
         try:
             selected_value = sensor_select.value
             if selected_value is Select.BLANK or not isinstance(selected_value, int):
-                raise InvalidForecastRequestError("Debe seleccionar un sensor M-30 válido.")
+                raise InvalidForecastRequestError("Please select a valid M-30 sensor.")
 
-            start_at = parse_madrid_datetime(start_input.value, "la fecha de inicio")
-            end_at = parse_madrid_datetime(end_input.value, "la fecha de fin")
+            start_at = parse_madrid_datetime(start_input.value, "start date")
+            end_at = parse_madrid_datetime(end_input.value, "end date")
             distance_km = parse_segment_distance_km(distance_input.value)
 
             request = ForecastRequest(
@@ -391,8 +391,8 @@ class OneEyeMonsterApp(App[None]):
         generated_utc = result.generated_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%MZ")
         header_text = (
             f"Sensor: {result.sensor_id} — {result.sensor_name} | "
-            f"Tramo: {distance_km:g} km | "
-            f"Modelo: {result.model_version} | Generado: {generated_utc}"
+            f"Segment: {distance_km:g} km | "
+            f"Model: {result.model_version} | Generated: {generated_utc}"
         )
         self.query_one("#result-header", Static).update(header_text)
 

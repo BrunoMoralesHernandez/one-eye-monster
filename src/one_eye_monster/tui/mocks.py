@@ -26,9 +26,9 @@ from one_eye_monster.models.request_validation import (
 MOCK_MODEL_VERSION: str = "mock-v1"
 
 DEFAULT_MOCK_SENSORS: dict[int, str] = {
-    1001: "M-30 PK 12.4 (Norte)",
-    1002: "M-30 PK 18.2 (Sur)",
-    1003: "M-30 PK 5.7 (Oeste)",
+    1001: "M-30 KM 12.4 (North)",
+    1002: "M-30 KM 18.2 (South)",
+    1003: "M-30 KM 5.7 (West)",
 }
 
 _MISSING_FIELD_TO_WARNING: dict[str, str] = {

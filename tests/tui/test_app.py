@@ -55,7 +55,7 @@ def test_tui_query_renders_rows_probabilities_delay_warnings_and_preserves_form_
             expected_delay_0 = f"+{app.last_result.points[0].delay_minutes_per_km * 5.0:.1f} min"
             assert str(row0[6]) == expected_delay_0
             assert "[!]" in str(row1[7])
-            assert "vis. N/D" in str(row1[7])
+            assert "vis. N/A" in str(row1[7])
 
             # 1b) Cambiar distancia a 10 km escala la demora mostrada (+XX.X min) sin tocar ML.
             distance_input = app.query_one("#distance-input", Input)
@@ -79,7 +79,7 @@ def test_tui_query_renders_rows_probabilities_delay_warnings_and_preserves_form_
             distance_input.value = "5"
 
             warnings_text = str(app.query_one("#warnings-panel", Static).render())
-            assert "Visibilidad no publicada" in warnings_text
+            assert "Visibility not available" in warnings_text
 
             # 2) Error de rango inválido (fecha pasada): muestra aviso SIN borrar el formulario.
             start_input = app.query_one("#start-input", Input)
