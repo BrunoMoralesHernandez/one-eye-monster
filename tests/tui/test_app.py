@@ -52,8 +52,31 @@ def test_tui_query_renders_rows_probabilities_delay_warnings_and_preserves_form_
             row1 = table.get_row_at(1)
             assert "(+02:00)" in str(row0[0])
             assert "(+02:00)" in str(row1[0])
+            expected_delay_0 = f"+{app.last_result.points[0].delay_minutes_per_km * 5.0:.1f} min"
+            assert str(row0[6]) == expected_delay_0
             assert "[!]" in str(row1[7])
             assert "vis. N/D" in str(row1[7])
+
+            # 1b) Cambiar distancia a 10 km escala la demora mostrada (+XX.X min) sin tocar ML.
+            distance_input = app.query_one("#distance-input", Input)
+            distance_input.value = "10"
+            await pilot.pause(0.25)
+            await pilot.click("#predict-button")
+            await pilot.pause()
+
+            assert app.last_error is None
+            assert app.last_distance_km == 10.0
+            expected_delay_10 = f"+{app.last_result.points[0].delay_minutes_per_km * 10.0:.1f} min"
+            assert str(table.get_row_at(0)[6]) == expected_delay_10
+
+            # 1c) Distancia inválida (<= 0) muestra error sin borrar el formulario.
+            distance_input.value = "0"
+            await pilot.pause(0.25)
+            await pilot.click("#predict-button")
+            await pilot.pause()
+            assert app.last_error is not None
+            assert distance_input.value == "0"
+            distance_input.value = "5"
 
             warnings_text = str(app.query_one("#warnings-panel", Static).render())
             assert "Visibilidad no publicada" in warnings_text

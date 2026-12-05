@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import datetime, timezone
 from typing import ClassVar
 
@@ -20,6 +21,8 @@ from one_eye_monster.models.contracts import (
 )
 from one_eye_monster.models.errors import InvalidForecastRequestError, PredictionError
 from one_eye_monster.models.request_validation import MADRID_TZ
+
+DEFAULT_SEGMENT_DISTANCE_KM: float = 5.0
 
 TRAFFIC_STATE_LABELS: dict[TrafficState, str] = {
     TrafficState.FLUIDO: "Fluido",
@@ -92,6 +95,43 @@ def parse_madrid_datetime(raw_value: str, field_label: str) -> datetime:
     return parsed
 
 
+def parse_segment_distance_km(raw_value: str) -> float:
+    """Interpreta la distancia del tramo en km introducida por el usuario.
+
+    Args:
+        raw_value: Texto numérico positivo (acepta punto o coma decimal).
+
+    Returns:
+        Distancia en kilómetros estrictamente mayor que ``0.0``.
+
+    Raises:
+        InvalidForecastRequestError: Si está vacío, no es numérico o es ``<= 0``.
+    """
+    cleaned = raw_value.strip().replace(",", ".")
+    if not cleaned:
+        raise InvalidForecastRequestError(
+            "Debe indicar la distancia del tramo en km (mayor que 0)."
+        )
+    try:
+        distance = float(cleaned)
+    except ValueError as exc:
+        raise InvalidForecastRequestError(
+            f"Distancia inválida: '{raw_value.strip()}'. Introduzca un número positivo en km."
+        ) from exc
+
+    if not math.isfinite(distance) or distance <= 0.0:
+        raise InvalidForecastRequestError(
+            "La distancia del tramo en km debe ser un número finito mayor que 0."
+        )
+    return distance
+
+
+def format_delay_minutes(delay_minutes_per_km: float, distance_km: float) -> str:
+    """Formatea la demora estimada sobre un tramo de ``distance_km`` como ``+X.X min``."""
+    total_minutes = max(0.0, delay_minutes_per_km * distance_km)
+    return f"+{total_minutes:.1f} min"
+
+
 def format_madrid_hour_with_offset(ts: datetime) -> str:
     """Formatea un instante en hora local ``Europe/Madrid`` mostrando el offset explícito."""
     local_dt = ts.astimezone(MADRID_TZ)
@@ -160,6 +200,11 @@ class OneEyeMonsterApp(App[None]):
         width: 1fr;
     }
 
+    #distance-input {
+        width: 14;
+        margin-right: 1;
+    }
+
     #error-panel {
         color: $error;
         background: $error-darken-3;
@@ -204,6 +249,7 @@ class OneEyeMonsterApp(App[None]):
         supported_sensors: tuple[tuple[int, str], ...],
         default_start: str = "",
         default_end: str = "",
+        default_distance_km: float = DEFAULT_SEGMENT_DISTANCE_KM,
     ) -> None:
         """Inicializa la TUI con el contrato de servicio y la lista inmutable de sensores.
 
@@ -212,13 +258,16 @@ class OneEyeMonsterApp(App[None]):
             supported_sensors: Tupla ``(sensor_id, sensor_name)`` de sensores disponibles.
             default_start: Valor inicial opcional para el campo de inicio.
             default_end: Valor inicial opcional para el campo de fin (excluido).
+            default_distance_km: Distancia de tramo M-30 en km para mostrar ``+XX min``.
         """
         super().__init__()
         self._service: PredictionService = service
         self._supported_sensors: tuple[tuple[int, str], ...] = tuple(supported_sensors)
         self._default_start: str = default_start
         self._default_end: str = default_end
+        self._default_distance_km: float = float(default_distance_km)
         self.last_result: ForecastResult | None = None
+        self.last_distance_km: float = self._default_distance_km
         self.last_error: str | None = None
 
     def compose(self) -> ComposeResult:
@@ -257,7 +306,14 @@ class OneEyeMonsterApp(App[None]):
                     placeholder="YYYY-MM-DD HH:MM (Europe/Madrid)",
                     id="end-input",
                 )
-            yield Button("Consultar predicción", id="predict-button", variant="primary")
+            with Horizontal(classes="form-row"):
+                yield Label("Distancia M-30 (km):", classes="field-label")
+                yield Input(
+                    value=f"{self._default_distance_km:g}",
+                    placeholder="km (ej. 5)",
+                    id="distance-input",
+                )
+                yield Button("Consultar predicción", id="predict-button", variant="primary")
 
         yield Static("", id="error-panel")
         yield Static(
@@ -278,7 +334,7 @@ class OneEyeMonsterApp(App[None]):
             "Moderado",
             "Denso",
             "Retención",
-            "Demora (min/km)",
+            "Demora (+min)",
             "Clima / Avisos",
         )
 
@@ -292,6 +348,7 @@ class OneEyeMonsterApp(App[None]):
         sensor_select = self.query_one("#sensor-select", Select)
         start_input = self.query_one("#start-input", Input)
         end_input = self.query_one("#end-input", Input)
+        distance_input = self.query_one("#distance-input", Input)
 
         try:
             selected_value = sensor_select.value
@@ -300,6 +357,7 @@ class OneEyeMonsterApp(App[None]):
 
             start_at = parse_madrid_datetime(start_input.value, "la fecha de inicio")
             end_at = parse_madrid_datetime(end_input.value, "la fecha de fin")
+            distance_km = parse_segment_distance_km(distance_input.value)
 
             request = ForecastRequest(
                 sensor_id=selected_value,
@@ -311,7 +369,7 @@ class OneEyeMonsterApp(App[None]):
             self._show_error(str(exc))
             return
 
-        self._render_result(result)
+        self._render_result(result, distance_km)
 
     def _show_error(self, message: str) -> None:
         """Muestra el mensaje de error sin borrar ni alterar los campos del formulario."""
@@ -320,9 +378,10 @@ class OneEyeMonsterApp(App[None]):
         error_panel.update(f"Error: {message}")
         error_panel.add_class("visible")
 
-    def _render_result(self, result: ForecastResult) -> None:
+    def _render_result(self, result: ForecastResult, distance_km: float) -> None:
         """Renderiza cabecera, tabla horaria y avisos de calidad de un ``ForecastResult``."""
         self.last_result = result
+        self.last_distance_km = distance_km
         self.last_error = None
 
         error_panel = self.query_one("#error-panel", Static)
@@ -332,6 +391,7 @@ class OneEyeMonsterApp(App[None]):
         generated_utc = result.generated_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%MZ")
         header_text = (
             f"Sensor: {result.sensor_id} — {result.sensor_name} | "
+            f"Tramo: {distance_km:g} km | "
             f"Modelo: {result.model_version} | Generado: {generated_utc}"
         )
         self.query_one("#result-header", Static).update(header_text)
@@ -352,7 +412,7 @@ class OneEyeMonsterApp(App[None]):
                 f"{probs[TrafficState.MODERADO] * 100:.0f}%",
                 f"{probs[TrafficState.DENSO] * 100:.0f}%",
                 f"{probs[TrafficState.RETENCION] * 100:.0f}%",
-                f"{point.delay_minutes_per_km:.2f}",
+                format_delay_minutes(point.delay_minutes_per_km, distance_km),
                 format_weather_summary(point.weather_summary, bool(point.warnings)),
             )
 
