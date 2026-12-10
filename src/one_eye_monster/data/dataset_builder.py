@@ -145,51 +145,47 @@ def _match_nearest_within_tolerance(
         contiene ``-1`` si no hubo emparejamiento dentro de la tolerancia.
     """
     n_targets = len(target_ns)
-    matched_idx = np.full(n_targets, -1, dtype=np.int64)
-    matched_dist_min = np.full(n_targets, -1, dtype=np.int64)
-
     n_cand = len(candidate_ns)
     if n_targets == 0 or n_cand == 0:
-        return matched_idx, matched_dist_min
+        return np.full(n_targets, -1, dtype=np.int64), np.full(n_targets, -1, dtype=np.int64)
 
     max_tol_ns = int(max_tolerance_minutes) * 60 * 1_000_000_000
     pos = np.searchsorted(candidate_ns, target_ns, side="left")
 
-    for i in range(n_targets):
-        t_val = int(target_ns[i])
-        p = int(pos[i])
+    has_right = pos < n_cand
+    has_left = pos > 0
+    right_idx = np.minimum(pos, n_cand - 1)
+    left_idx = np.maximum(pos - 1, 0)
 
-        has_right = p < n_cand
-        has_left = p > 0
+    diff_right = np.where(has_right, candidate_ns[right_idx] - target_ns, -1)
+    diff_left = np.where(has_left, target_ns - candidate_ns[left_idx], -1)
 
-        diff_right = int(candidate_ns[p] - t_val) if has_right else -1
-        diff_left = int(t_val - candidate_ns[p - 1]) if has_left else -1
+    exact_right = has_right & (diff_right == 0)
+    both = (~exact_right) & has_left & has_right
+    only_left = (~exact_right) & has_left & (~has_right)
+    only_right = (~exact_right) & (~has_left) & has_right
 
-        chosen_idx = -1
-        chosen_diff = -1
+    pick_right = exact_right | (both & (diff_right < diff_left)) | only_right
+    pick_left = (both & (diff_left <= diff_right)) | only_left
 
-        if has_right and diff_right == 0:
-            chosen_idx = p
-            chosen_diff = 0
-        elif has_left and has_right:
-            # En empate exacto (diff_left == diff_right), se prefiere el anterior (left).
-            if diff_left <= diff_right:
-                chosen_idx = p - 1
-                chosen_diff = diff_left
-            else:
-                chosen_idx = p
-                chosen_diff = diff_right
-        elif has_left:
-            chosen_idx = p - 1
-            chosen_diff = diff_left
-        elif has_right:
-            chosen_idx = p
-            chosen_diff = diff_right
+    chosen_idx = np.where(pick_right, right_idx, np.where(pick_left, left_idx, -1))
+    chosen_diff = np.where(
+        exact_right,
+        0,
+        np.where(
+            both,
+            np.minimum(diff_left, diff_right),
+            np.where(only_left, diff_left, np.where(only_right, diff_right, -1)),
+        ),
+    )
 
-        if chosen_idx != -1 and chosen_diff <= max_tol_ns:
-            matched_idx[i] = chosen_idx
-            matched_dist_min[i] = round(chosen_diff / 60_000_000_000)
-
+    within_tol = (chosen_idx != -1) & (chosen_diff <= max_tol_ns)
+    matched_idx = np.where(within_tol, chosen_idx, -1).astype(np.int64)
+    matched_dist_min = np.where(
+        within_tol,
+        np.rint(chosen_diff / 60_000_000_000.0).astype(np.int64),
+        -1,
+    )
     return matched_idx, matched_dist_min
 
 
@@ -431,25 +427,103 @@ class MadridDatasetBuilder:
                     if not only_loc.startswith("sensor:"):
                         om_default_pair = om_by_location[only_loc]
 
-        # 4. Arrays de salida inicializados como ausentes.
+        # 4. Arrays vectorizados de salida inicializados como ausentes.
         temp_arr = np.full(n_rows, np.nan, dtype=np.float32)
         precip_arr = np.full(n_rows, np.nan, dtype=np.float32)
         rain_arr = np.full(n_rows, np.nan, dtype=np.float32)
         vis_arr = np.full(n_rows, np.nan, dtype=np.float32)
         wind_arr = np.full(n_rows, np.nan, dtype=np.float32)
-        wcode_arr: list[int | object] = [pd.NA] * n_rows
-        weather_source_arr: list[str | object] = [pd.NA] * n_rows
-        source_loc_arr: list[str | object] = [pd.NA] * n_rows
-        match_dist_arr: list[int | object] = [pd.NA] * n_rows
+        wcode_vals = np.zeros(n_rows, dtype=np.int16)
+        wcode_mask = np.zeros(n_rows, dtype=bool)
+        weather_source_codes = np.full(n_rows, -1, dtype=np.int8)
+        source_loc_arr = np.empty(n_rows, dtype=object)
+        source_loc_arr.fill(pd.NA)
+        match_dist_vals = np.zeros(n_rows, dtype=np.int16)
+        match_dist_mask = np.zeros(n_rows, dtype=bool)
         station_dist_arr = np.full(n_rows, np.nan, dtype=np.float32)
         mun_count_arr = np.zeros(n_rows, dtype=np.int8)
 
         fallback_counts: dict[str, int] = {f: 0 for f in _MUNICIPAL_PRIORITY_FIELDS}
         all_target_ns = _timestamps_to_utc_ns(base["hour_utc"])
 
+        def _extract_float32_col(df_src: pd.DataFrame, col: str) -> np.ndarray:
+            if col not in df_src.columns:
+                return np.full(len(df_src), np.nan, dtype=np.float32)
+            return pd.to_numeric(df_src[col], errors="coerce").to_numpy(dtype=np.float32)
+
+        mun_arrays: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+        for st_id, (_, mun_grp) in municipal_by_station.items():
+            mun_arrays[st_id] = (
+                _extract_float32_col(mun_grp, "temperature_c"),
+                _extract_float32_col(mun_grp, "precipitation_mm"),
+                _extract_float32_col(mun_grp, "wind_speed_kmh"),
+            )
+
+        om_arrays_cache: dict[
+            int,
+            tuple[
+                np.ndarray,
+                np.ndarray,
+                np.ndarray,
+                np.ndarray,
+                np.ndarray,
+                np.ndarray,
+                np.ndarray,
+                np.ndarray,
+            ],
+        ] = {}
+
+        def _get_om_arrays(
+            om_frame: pd.DataFrame,
+        ) -> tuple[
+            np.ndarray,
+            np.ndarray,
+            np.ndarray,
+            np.ndarray,
+            np.ndarray,
+            np.ndarray,
+            np.ndarray,
+            np.ndarray,
+        ]:
+            key = id(om_frame)
+            cached_tuple = om_arrays_cache.get(key)
+            if cached_tuple is not None:
+                return cached_tuple
+            if "weather_code" in om_frame.columns:
+                wc_num = pd.to_numeric(om_frame["weather_code"], errors="coerce")
+                wc_valid = wc_num.notna().to_numpy(dtype=bool)
+                wc_vals = wc_num.fillna(0).round().to_numpy(dtype=np.int16)
+            else:
+                wc_valid = np.zeros(len(om_frame), dtype=bool)
+                wc_vals = np.zeros(len(om_frame), dtype=np.int16)
+
+            if "source_location_id" in om_frame.columns:
+                raw_locs = om_frame["source_location_id"]
+                loc_arr = np.where(
+                    raw_locs.notna().to_numpy(dtype=bool),
+                    raw_locs.astype("string").fillna("").to_numpy(dtype=object),
+                    None,
+                )
+            else:
+                loc_arr = np.full(len(om_frame), None, dtype=object)
+
+            packed = (
+                _extract_float32_col(om_frame, "temperature_c"),
+                _extract_float32_col(om_frame, "precipitation_mm"),
+                _extract_float32_col(om_frame, "wind_speed_kmh"),
+                _extract_float32_col(om_frame, "rain_mm"),
+                _extract_float32_col(om_frame, "visibility_m"),
+                wc_vals,
+                wc_valid,
+                loc_arr,
+            )
+            om_arrays_cache[key] = packed
+            return packed
+
         for s_id, sensor_group in base.groupby("sensor_id", sort=False):
             sensor_int = int(s_id)
             row_positions = sensor_group.index.to_numpy()
+            n_grp = len(row_positions)
             target_ns = all_target_ns[row_positions]
 
             assigned_station, assigned_dist = station_assignments.get(sensor_int, (None, np.nan))
@@ -457,11 +531,12 @@ class MadridDatasetBuilder:
                 station_dist_arr[row_positions] = np.float32(assigned_dist)
 
             # Cruce municipal (si el sensor tiene estación <= 15 km y hay datos municipales).
-            mun_matched_idx = np.full(len(row_positions), -1, dtype=np.int64)
-            mun_dist_min = np.full(len(row_positions), -1, dtype=np.int64)
-            mun_df: pd.DataFrame | None = None
-            if assigned_station is not None and assigned_station in municipal_by_station:
-                mun_cand_ns, mun_df = municipal_by_station[assigned_station]
+            mun_matched_idx = np.full(n_grp, -1, dtype=np.int64)
+            mun_dist_min = np.full(n_grp, -1, dtype=np.int64)
+            has_mun_df = assigned_station is not None and assigned_station in municipal_by_station
+            if has_mun_df:
+                assert assigned_station is not None
+                mun_cand_ns, _ = municipal_by_station[assigned_station]
                 mun_matched_idx, mun_dist_min = _match_nearest_within_tolerance(
                     target_ns, mun_cand_ns, self._max_match_minutes
                 )
@@ -473,8 +548,8 @@ class MadridDatasetBuilder:
                 or om_by_location.get(str(sensor_int))
                 or om_default_pair
             )
-            om_matched_idx = np.full(len(row_positions), -1, dtype=np.int64)
-            om_dist_min = np.full(len(row_positions), -1, dtype=np.int64)
+            om_matched_idx = np.full(n_grp, -1, dtype=np.int64)
+            om_dist_min = np.full(n_grp, -1, dtype=np.int64)
             om_df: pd.DataFrame | None = None
             if om_pair is not None:
                 om_cand_ns, om_df = om_pair
@@ -482,93 +557,114 @@ class MadridDatasetBuilder:
                     target_ns, om_cand_ns, self._max_match_minutes
                 )
 
-            for local_i, global_pos in enumerate(row_positions):
-                m_idx = int(mun_matched_idx[local_i])
-                o_idx = int(om_matched_idx[local_i])
+            m_valid = mun_matched_idx >= 0
+            if has_mun_df and m_valid.any():
+                assert assigned_station is not None
+                mun_t_src, mun_p_src, mun_w_src = mun_arrays[assigned_station]
+                m_safe = np.where(m_valid, mun_matched_idx, 0)
+                mun_temp = np.where(m_valid, mun_t_src[m_safe], np.nan)
+                mun_precip = np.where(m_valid, mun_p_src[m_safe], np.nan)
+                mun_wind = np.where(m_valid, mun_w_src[m_safe], np.nan)
+            else:
+                mun_temp = np.full(n_grp, np.nan, dtype=np.float32)
+                mun_precip = np.full(n_grp, np.nan, dtype=np.float32)
+                mun_wind = np.full(n_grp, np.nan, dtype=np.float32)
 
-                mun_fields_used = 0
-                mun_temp = (
-                    mun_df.at[m_idx, "temperature_c"]
-                    if (mun_df is not None and m_idx >= 0)
-                    else np.nan
+            o_valid = om_matched_idx >= 0
+            if om_df is not None and o_valid.any():
+                (
+                    om_t_src,
+                    om_p_src,
+                    om_w_src,
+                    om_r_src,
+                    om_v_src,
+                    om_wc_vals_src,
+                    om_wc_valid_src,
+                    om_loc_src,
+                ) = _get_om_arrays(om_df)
+                o_safe = np.where(o_valid, om_matched_idx, 0)
+                om_temp = np.where(o_valid, om_t_src[o_safe], np.nan)
+                om_precip = np.where(o_valid, om_p_src[o_safe], np.nan)
+                om_wind = np.where(o_valid, om_w_src[o_safe], np.nan)
+                om_rain = np.where(o_valid, om_r_src[o_safe], np.nan)
+                om_vis = np.where(o_valid, om_v_src[o_safe], np.nan)
+                om_wc_valid = o_valid & om_wc_valid_src[o_safe]
+                om_wc_vals = om_wc_vals_src[o_safe]
+            else:
+                om_temp = np.full(n_grp, np.nan, dtype=np.float32)
+                om_precip = np.full(n_grp, np.nan, dtype=np.float32)
+                om_wind = np.full(n_grp, np.nan, dtype=np.float32)
+                om_rain = np.full(n_grp, np.nan, dtype=np.float32)
+                om_vis = np.full(n_grp, np.nan, dtype=np.float32)
+                om_wc_valid = np.zeros(n_grp, dtype=bool)
+                om_wc_vals = np.zeros(n_grp, dtype=np.int16)
+                om_loc_src = None
+                o_safe = np.zeros(n_grp, dtype=np.int64)
+
+            use_mun_temp = ~np.isnan(mun_temp)
+            use_om_temp = (~use_mun_temp) & (~np.isnan(om_temp))
+            temp_arr[row_positions] = np.where(
+                use_mun_temp, mun_temp, np.where(use_om_temp, om_temp, np.nan)
+            )
+            fallback_counts["temperature_c"] += int(use_om_temp.sum())
+
+            use_mun_precip = ~np.isnan(mun_precip)
+            use_om_precip = (~use_mun_precip) & (~np.isnan(om_precip))
+            precip_arr[row_positions] = np.where(
+                use_mun_precip, mun_precip, np.where(use_om_precip, om_precip, np.nan)
+            )
+            fallback_counts["precipitation_mm"] += int(use_om_precip.sum())
+
+            use_mun_wind = ~np.isnan(mun_wind)
+            use_om_wind = (~use_mun_wind) & (~np.isnan(om_wind))
+            wind_arr[row_positions] = np.where(
+                use_mun_wind, mun_wind, np.where(use_om_wind, om_wind, np.nan)
+            )
+            fallback_counts["wind_speed_kmh"] += int(use_om_wind.sum())
+
+            rain_arr[row_positions] = om_rain
+            vis_arr[row_positions] = om_vis
+            if om_wc_valid.any():
+                wc_pos = row_positions[om_wc_valid]
+                wcode_vals[wc_pos] = om_wc_vals[om_wc_valid]
+                wcode_mask[wc_pos] = True
+
+            mun_fields_used = (
+                use_mun_temp.astype(np.int8)
+                + use_mun_precip.astype(np.int8)
+                + use_mun_wind.astype(np.int8)
+            )
+            mun_count_arr[row_positions] = mun_fields_used
+
+            has_mun_source = mun_fields_used > 0
+            has_om_source = (~has_mun_source) & o_valid
+            weather_source_codes[row_positions] = np.where(
+                has_mun_source, 0, np.where(has_om_source, 1, -1)
+            ).astype(np.int8)
+
+            has_any_source = has_mun_source | has_om_source
+            if has_any_source.any():
+                any_pos = row_positions[has_any_source]
+                match_dist_vals[any_pos] = np.where(
+                    has_mun_source[has_any_source],
+                    mun_dist_min[has_any_source],
+                    om_dist_min[has_any_source],
+                ).astype(np.int16)
+                match_dist_mask[any_pos] = True
+
+            if has_mun_source.any():
+                source_loc_arr[row_positions[has_mun_source]] = assigned_station
+            if has_om_source.any() and om_loc_src is not None:
+                fallback_loc = f"sensor:{sensor_int}"
+                raw_om_locs = om_loc_src[o_safe[has_om_source]]
+                source_loc_arr[row_positions[has_om_source]] = np.where(
+                    pd.notna(raw_om_locs), raw_om_locs, fallback_loc
                 )
-                mun_precip = (
-                    mun_df.at[m_idx, "precipitation_mm"]
-                    if (mun_df is not None and m_idx >= 0)
-                    else np.nan
-                )
-                mun_wind = (
-                    mun_df.at[m_idx, "wind_speed_kmh"]
-                    if (mun_df is not None and m_idx >= 0)
-                    else np.nan
-                )
 
-                om_temp = (
-                    om_df.at[o_idx, "temperature_c"]
-                    if (om_df is not None and o_idx >= 0 and "temperature_c" in om_df.columns)
-                    else np.nan
-                )
-                om_precip = (
-                    om_df.at[o_idx, "precipitation_mm"]
-                    if (om_df is not None and o_idx >= 0 and "precipitation_mm" in om_df.columns)
-                    else np.nan
-                )
-                om_wind = (
-                    om_df.at[o_idx, "wind_speed_kmh"]
-                    if (om_df is not None and o_idx >= 0 and "wind_speed_kmh" in om_df.columns)
-                    else np.nan
-                )
-
-                # Prioridad municipal para temperature_c, precipitation_mm y wind_speed_kmh.
-                if pd.notna(mun_temp):
-                    temp_arr[global_pos] = np.float32(mun_temp)
-                    mun_fields_used += 1
-                elif pd.notna(om_temp):
-                    temp_arr[global_pos] = np.float32(om_temp)
-                    fallback_counts["temperature_c"] += 1
-
-                if pd.notna(mun_precip):
-                    precip_arr[global_pos] = np.float32(mun_precip)
-                    mun_fields_used += 1
-                elif pd.notna(om_precip):
-                    precip_arr[global_pos] = np.float32(om_precip)
-                    fallback_counts["precipitation_mm"] += 1
-
-                if pd.notna(mun_wind):
-                    wind_arr[global_pos] = np.float32(mun_wind)
-                    mun_fields_used += 1
-                elif pd.notna(om_wind):
-                    wind_arr[global_pos] = np.float32(om_wind)
-                    fallback_counts["wind_speed_kmh"] += 1
-
-                # Variables exclusivas de Open-Meteo (jamás copiadas ni inventadas).
-                if om_df is not None and o_idx >= 0:
-                    if "rain_mm" in om_df.columns and pd.notna(om_df.at[o_idx, "rain_mm"]):
-                        rain_arr[global_pos] = np.float32(om_df.at[o_idx, "rain_mm"])
-                    if "visibility_m" in om_df.columns and pd.notna(
-                        om_df.at[o_idx, "visibility_m"]
-                    ):
-                        vis_arr[global_pos] = np.float32(om_df.at[o_idx, "visibility_m"])
-                    if "weather_code" in om_df.columns and pd.notna(
-                        om_df.at[o_idx, "weather_code"]
-                    ):
-                        wcode_arr[global_pos] = int(om_df.at[o_idx, "weather_code"])
-
-                mun_count_arr[global_pos] = np.int8(mun_fields_used)
-
-                if mun_fields_used > 0:
-                    weather_source_arr[global_pos] = "madrid_municipal"
-                    source_loc_arr[global_pos] = assigned_station
-                    match_dist_arr[global_pos] = int(mun_dist_min[local_i])
-                elif om_df is not None and o_idx >= 0:
-                    weather_source_arr[global_pos] = "open_meteo"
-                    source_loc_arr[global_pos] = (
-                        str(om_df.at[o_idx, "source_location_id"])
-                        if "source_location_id" in om_df.columns
-                        and pd.notna(om_df.at[o_idx, "source_location_id"])
-                        else f"sensor:{sensor_int}"
-                    )
-                    match_dist_arr[global_pos] = int(om_dist_min[local_i])
+        wcode_series = pd.Series(pd.array(wcode_vals, dtype="Int16"))
+        wcode_series = wcode_series.mask(~wcode_mask, pd.NA).astype("Int16")
+        match_dist_series = pd.Series(pd.array(match_dist_vals, dtype="Int16"))
+        match_dist_series = match_dist_series.mask(~match_dist_mask, pd.NA).astype("Int16")
 
         integrated = pd.DataFrame(
             {
@@ -585,13 +681,13 @@ class MadridDatasetBuilder:
                 "rain_mm": pd.Series(rain_arr, dtype="float32"),
                 "visibility_m": pd.Series(vis_arr, dtype="float32"),
                 "wind_speed_kmh": pd.Series(wind_arr, dtype="float32"),
-                "weather_code": pd.Series(wcode_arr, dtype="Int16"),
-                "weather_source": pd.Categorical(
-                    weather_source_arr,
+                "weather_code": wcode_series,
+                "weather_source": pd.Categorical.from_codes(
+                    weather_source_codes,
                     categories=["madrid_municipal", "open_meteo"],
                 ),
                 "source_location_id": pd.Series(source_loc_arr, dtype="string"),
-                "weather_match_distance_minutes": pd.Series(match_dist_arr, dtype="Int16"),
+                "weather_match_distance_minutes": match_dist_series,
                 "station_distance_km": pd.Series(station_dist_arr, dtype="float32"),
                 "municipal_fields_count": pd.Series(mun_count_arr, dtype="Int8"),
             }

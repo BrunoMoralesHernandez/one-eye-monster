@@ -197,7 +197,11 @@ def _ingest_hourly_traffic(
     hourly_parts: list[pd.DataFrame] = []
     boundary_chunks: list[pd.DataFrame] = []
 
-    for csv_path in traffic_csvs:
+    for idx, csv_path in enumerate(traffic_csvs, start=1):
+        print(
+            f"[ingest {idx}/{len(traffic_csvs)}] Procesando {csv_path.name}...",
+            flush=True,
+        )
         month_chunks = [
             chunk
             for chunk in traffic_loader.iter_normalized_chunks(
@@ -336,6 +340,11 @@ def build_integrated_dataset(
         min_obs=min_obs,
     )
 
+    print(
+        f"[ingest] Tráfico horario agregado: {len(hourly_traffic_df)} filas elegibles. "
+        "Ejecutando cruce meteorológico...",
+        flush=True,
+    )
     builder = MadridDatasetBuilder(
         min_weather_coverage_ratio=min_coverage_ratio,
         enforce_coverage_threshold=enforce_coverage_threshold,
@@ -346,6 +355,11 @@ def build_integrated_dataset(
         municipal_weather_df=municipal_weather_df,
         weather_stations_df=weather_stations_df,
         open_meteo_df=open_meteo_df,
+    )
+    print(
+        f"[ingest] Cruce meteorológico completado (cobertura="
+        f"{quality_report.weather_coverage_ratio * 100:.2f}%). Exportando Parquet...",
+        flush=True,
     )
 
     parquet_files = export_partitioned_parquet(integrated_df, output_dir)
