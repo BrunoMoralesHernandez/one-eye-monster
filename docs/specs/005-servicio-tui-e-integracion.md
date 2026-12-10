@@ -1,6 +1,6 @@
 # Spec 005 — Servicio, TUI e integración
 
-**Estado:** Borrador para revisión  
+**Estado:** Validado e implementado  
 **Referencias:** [PLAN.md](../PLAN.md), [CONSTITUTION.md](../CONSTITUTION.md), [Spec 001](001-arquitectura-y-contratos.md), [Spec 002](002-datos-madrid-y-meteorologia.md), [Spec 003](003-etiquetas-y-features.md), [Spec 004](004-modelado-e-inferencia.md)
 
 ## Guía rápida (en 1 minuto)
@@ -119,7 +119,7 @@ Para verificar los objetivos de rendimiento sin mezclarlos con la velocidad de I
 
 ## 9. Criterios de aceptación
 
-- [ ] **CA-005-1:** `TrafficPredictionService` y `MockPredictionService` cumplen el contrato del Spec 001 y superan todas las pruebas unitarias, de caché/stubs y de errores sin realizar llamadas reales a Internet.
-- [ ] **CA-005-2:** `OneEyeMonsterApp` permite consultar cualquier sensor soportado y franja futura mostrando estado, 4 probabilidades, demora en `min/km`, clima y avisos, sin contener lógica de datos ni de ML en `tui/`.
-- [ ] **CA-005-3:** El informe de rendimiento del hito H6 acredita **p95 < 1 s** (en 30 repeticiones de una consulta de 24 h con caché) y **pico RSS < 4 GB**.
-- [ ] **CA-005-4:** La aplicación arranca limpiamente con `python -m src.one_eye_monster.main` en un entorno limpio sin rutas absolutas cableadas ni secretos.
+- [x] **CA-005-1:** `TrafficPredictionService` y `MockPredictionService` cumplen el contrato del Spec 001 y superan todas las pruebas unitarias, de caché/stubs y de errores sin realizar llamadas reales a Internet. *(Verificado en `tests/models/`, `tests/tui/` y `tests/test_e2e_and_performance.py`.)*
+- [x] **CA-005-2:** `OneEyeMonsterApp` permite consultar cualquier sensor soportado y franja futura mostrando estado, 4 probabilidades, demora en `min/km`, clima y avisos, sin contener lógica de datos ni de ML en `tui/`. *(Verificado con los `272` sensores soportados por `models/m30-2024-v1/` y tests de aislamiento de `tui/`.)*
+- [x] **CA-005-3:** El informe de rendimiento del hito H6 acredita **p95 < 1 s** (en 30 repeticiones de una consulta de 24 h con caché) y **pico RSS < 4 GB**. *(Verificado en [INFORME_RENDIMIENTO_H6.md](../INFORME_RENDIMIENTO_H6.md) y `data/processed/h6_real_audit.json` sobre `models/m30-2024-v1/`, sensor `3488`: **`p95 = 31.76 ms < 1.0 s`** y **`pico RSS = 239.78 MB < 4000 MB`**.)*
+- [x] **CA-005-4:** La aplicación arranca limpiamente con `python -m src.one_eye_monster.main` en un entorno limpio sin rutas absolutas cableadas ni secretos. *(Verificado también `python -m one_eye_monster.main` con `pip install -e .` y mediante `test_repo_hygiene_no_hardcoded_absolute_paths_or_secrets`.)*

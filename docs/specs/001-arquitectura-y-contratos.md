@@ -1,6 +1,6 @@
 # Spec 001 — Arquitectura y contratos
 
-**Estado:** Borrador para revisión  
+**Estado:** Validado e implementado  
 **Referencias:** [PLAN.md](../PLAN.md), [CONSTITUTION.md](../CONSTITUTION.md), [AGENTS.md](../AGENTS.md)
 
 ## Guía rápida (en 1 minuto)
@@ -249,7 +249,7 @@ Si alguien solicita `datetime(2026, 3, 29, 2, 0, tzinfo=madrid_tz)` (hora inexis
 
 ## 9. Criterios de aceptación
 
-- [ ] **CA-001-1:** Los DTOs, `TrafficState` y `PredictionService` existen en `models/contracts.py`, las 5 excepciones en `models/errors.py` y el validador en `models/request_validation.py`, con las firmas y tipos exactos de la sección 4.1.
-- [ ] **CA-001-2:** Tanto `TrafficPredictionService` como `MockPredictionService` superan la misma batería de tests de contrato sin adaptadores intermedios.
-- [ ] **CA-001-3:** Las pruebas de validación temporal y cambios de hora (primavera/otoño) pasan al 100 % sin llamadas a red.
-- [ ] **CA-001-4:** Los tests de aislamiento de imports confirman que la TUI y el predictor cumplen la tabla de dependencias de la sección 3.2.
+- [x] **CA-001-1:** Los DTOs, `TrafficState` y `PredictionService` existen en `models/contracts.py`, las 5 excepciones en `models/errors.py` y el validador en `models/request_validation.py`, con las firmas y tipos exactos de la sección 4.1. *(Verificado en `src/one_eye_monster/models/contracts.py`, `src/one_eye_monster/models/errors.py` y `src/one_eye_monster/models/request_validation.py`.)*
+- [x] **CA-001-2:** Tanto `TrafficPredictionService` como `MockPredictionService` superan la misma batería de tests de contrato sin adaptadores intermedios. *(Verificado en `tests/models/` y `tests/tui/`.)*
+- [x] **CA-001-3:** Las pruebas de validación temporal y cambios de hora (primavera/otoño) pasan al 100 % sin llamadas a red. *(Verificado en `tests/models/test_request_validation.py` y `tests/test_e2e_and_performance.py`.)*
+- [x] **CA-001-4:** Los tests de aislamiento de imports confirman que la TUI y el predictor cumplen la tabla de dependencias de la sección 3.2. *(Verificado mediante test estático de AST sobre `tui/` y `models/inference.py`.)*

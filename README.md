@@ -36,7 +36,7 @@ one-eye-monster/
 
 ## 2. Instalación limpia
 
-Requisitos: **Python 3.10+** (probado en Python 3.11).
+Requisitos: **Python 3.10+** (probado en Python `3.12.3`).
 
 ```bash
 # 1. Crear y activar el entorno virtual
@@ -57,17 +57,23 @@ Herramientas de calidad: `pytest`, `ruff`.
 ### Arrancar la TUI en modo demostración (sin modelo entrenado ni red)
 
 ```bash
+# Desde la raíz del repositorio:
 python -m src.one_eye_monster.main --demo
+
+# O tras `pip install -e .`:
+python -m one_eye_monster.main --demo
 ```
 
-### Arrancar la TUI con un artefacto real entrenado
+### Arrancar la TUI con el artefacto real entrenado (`models/m30-2024-v1`)
 
 ```bash
 python -m src.one_eye_monster.main \
-  --model-dir models/<model_version> \
+  --model-dir models/m30-2024-v1 \
   --sensor-catalog data/raw/pmed_ubicacion.csv \
   --weather-cache-dir data/cache/open_meteo
 ```
+
+*(Con `pip install -e .`, también puede ejecutarse con `python -m one_eye_monster.main ...`.)*
 
 También pueden configurarse mediante variables de entorno relativas a la raíz del proyecto:
 - `OEM_MODEL_DIR` (por defecto `models/`)
@@ -75,6 +81,38 @@ También pueden configurarse mediante variables de entorno relativas a la raíz 
 - `OEM_WEATHER_CACHE_DIR` (por defecto `data/cache/open_meteo`)
 
 > **Sin fallback silencioso:** si falta el artefacto real o falla la verificación SHA-256, la aplicación falla explícitamente con `ModelUnavailableError` y nunca cambia en silencio al modo demo.
+
+### Reproducir ingesta H2 y entrenamiento H4 (requiere `pip install -e .`)
+
+```bash
+# 1. Construir el dataset horario integrado (H2) verificando el manifiesto SHA-256
+python -m one_eye_monster.data.build_dataset \
+  --raw-dir data/raw \
+  --manifest data/manifest.csv \
+  --output-dir data/processed/integrated_hourly \
+  --report-path data/processed/h2_quality_report.json \
+  --min-obs 2
+
+# 2. Entrenar y evaluar el artefacto completo (H4) en una sola pasada
+python -m one_eye_monster.models.train_pipeline \
+  --dataset-dir data/processed/integrated_hourly \
+  --models-dir models \
+  --model-version m30-2024-v1 \
+  --stage all
+
+# O por etapas separadas (útil en equipos con 7.54 GiB de RAM):
+python -m one_eye_monster.models.train_pipeline \
+  --dataset-dir data/processed/integrated_hourly \
+  --models-dir models \
+  --model-version m30-2024-v1 \
+  --stage classification
+
+python -m one_eye_monster.models.train_pipeline \
+  --dataset-dir data/processed/integrated_hourly \
+  --models-dir models \
+  --model-version m30-2024-v1 \
+  --stage regression
+```
 
 ### Tests y calidad de código
 
@@ -105,10 +143,12 @@ ruff check .
 
 ## 5. Modelado, evaluación y rendimiento
 
-- **Clasificación (`CongestionTrainer`):** 4 estados derivados de `road_load` (`<25` Fluido, `25–49` Moderado, `50–74` Denso, `>=75` Retención), balanceo por pesos inversos calculados exclusivamente en `train`, selección por Macro F1 en `validation`.
-- **Regresión (`DelayTrainer`):** demora en `min/km` sobre un tramo de referencia de $1\text{ km}$ comparando `avg_speed_kmh` frente al percentil 90 de flujo libre del sensor ($v^{\text{ff}}_s$) calculado exclusivamente en `train`, selección por MAE en `validation`.
+- **Dataset integrado real (Hito H2):** `2,348,898` filas horarias en `13` ficheros Parquet para `306` sensores M30 (`2023-12-31T23:00:00Z` – `2024-12-31T22:00:00Z`, `min_valid_15min_observations = 2`), con una **cobertura meteorológica completa del `99.99 %`** (`2,348,625 / 2,348,898`, ver `data/processed/h2_quality_report.json`).
+- **Artefacto versionado real (`models/m30-2024-v1/`):** entrenado sobre la ventana Jul–Dic 2024 (`train` `[2024-07-01, 2024-11-01)`, `validation` `[2024-11-01, 2024-12-01)`, `test` `[2024-12-01, 2025-01-01)` UTC), **`272` sensores soportados**, `min_train_speed_samples = 24` y coordenadas desactivadas (`2.70 MiB` / `2,827,913 bytes` en disco).
+- **Clasificación (`CongestionTrainer`):** 4 estados derivados de `road_load` (`<25` Fluido, `25–49` Moderado, `50–74` Denso, `>=75` Retención), balanceo por pesos inversos calculados exclusivamente en `train`, selección por Macro F1 en `validation`. Modelo seleccionado: **`HistGradientBoostingClassifier`** (`Macro F1 validation = 0.7803`; **`Macro F1 test = 0.7062`**, `no_cumple` frente a `> 0.75`, `n = 197,965`).
+- **Regresión (`DelayTrainer`):** demora en `min/km` sobre un tramo de referencia de $1\text{ km}$ comparando `avg_speed_kmh` frente al percentil 90 de flujo libre del sensor ($v^{\text{ff}}_s$) calculado exclusivamente en `train`, selección por MAE en `validation`. Modelo seleccionado: **`HistGradientBoostingRegressor`** (`MAE validation = 0.2001 min/km`; **`MAE test = 0.1951 min/km`**, `cumple` frente a `< 5.0`, `RMSE test = 0.8050 min/km`, `n = 195,535`).
 - **Cero *data leakage*:** división cronológica global ($T_0 < T_1 < T_2 < T_3$) antes de cualquier `fit`; `TrafficFeaturePipeline` aplica una *allowlist* estricta que excluye medidas contemporáneas de tráfico (`intensity_vph`, `occupancy_pct`, `road_load`, `avg_speed_kmh`) y lags.
-- **Auditoría de rendimiento (Hito H6):** ver [docs/INFORME_RENDIMIENTO_H6.md](docs/INFORME_RENDIMIENTO_H6.md) (`p95 = 20.43 ms < 1.0 s`, `pico RSS = 276.4 MB < 4 GB`).
+- **Auditoría de rendimiento real (Hito H6):** ver [docs/INFORME_RENDIMIENTO_H6.md](docs/INFORME_RENDIMIENTO_H6.md) y `data/processed/h6_real_audit.json` (**`p95 = 31.76 ms < 1.0 s`**, `p50 = 20.67 ms`, `max = 34.14 ms`, **`pico RSS = 239.78 MB < 4000 MB`**).
 
 ---
 

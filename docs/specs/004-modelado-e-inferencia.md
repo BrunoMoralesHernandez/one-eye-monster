@@ -1,6 +1,6 @@
 # Spec 004 — Modelado e inferencia
 
-**Estado:** Borrador para revisión  
+**Estado:** Validado e implementado  
 **Referencias:** [PLAN.md](../PLAN.md), [CONSTITUTION.md](../CONSTITUTION.md), [Spec 001](001-arquitectura-y-contratos.md), [Spec 003](003-etiquetas-y-features.md)
 
 ## Guía rápida (en 1 minuto)
@@ -152,7 +152,7 @@ Para una fila de entrada válida, el predictor devuelve internamente:
 
 ## 8. Criterios de aceptación
 
-- [ ] **CA-004-1:** `CongestionTrainer` y `DelayTrainer` entrenan sus pipelines por separado sobre `train`, aplican balanceo explícito en clasificación y seleccionan el modelo usando únicamente `validation`.
-- [ ] **CA-004-2:** Existe un `ModelArtifact` versionado en `models/` con todos los metadatos de la sección 4.4 y el `EvaluationReport` completo (baselines, candidatos, matriz $4 \times 4$, Macro F1 y MAE en `min/km`).
-- [ ] **CA-004-3:** La evaluación sobre `test` se ha ejecutado una única vez tras cerrar la selección, registrando de forma transparente si se cumplen o no los objetivos `Macro F1 > 0.75` y `MAE < 5 min/km`.
-- [ ] **CA-004-4:** `TrafficPredictor` supera todos los tests de la sección 7 sin depender de red, caché ni TUI.
+- [x] **CA-004-1:** `CongestionTrainer` y `DelayTrainer` entrenan sus pipelines por separado sobre `train`, aplican balanceo explícito en clasificación y seleccionan el modelo usando únicamente `validation`. *(Evidencia `models/m30-2024-v1/evaluation.json`: en clasificación `n=192,714` gana `hist_gradient_boosting` con `Macro F1 = 0.7803` frente a `xgboost = 0.7046`, `logistic_regression = 0.5831`, `random_forest = 0.3877` y baseline `0.1390`; en regresión `n=190,370` gana `hist_gradient_boosting` con `MAE = 0.2001 min/km` frente a `xgboost = 0.2041`, `random_forest = 0.2229`, `ridge = 0.2876` y baseline `0.2143`.)*
+- [x] **CA-004-2:** Existe un `ModelArtifact` versionado en `models/` con todos los metadatos de la sección 4.4 y el `EvaluationReport` completo (baselines, candidatos, matriz $4 \times 4$, Macro F1 y MAE en `min/km`). *(Verificado en `models/m30-2024-v1/` con `272` sensores soportados, hashes SHA-256, `dataset_fingerprint: 56524b27704fd3b3189ff358718c4aaa3deea50feb867abef5f434bd836bd61b`, `metadata.json` y `evaluation.json`.)*
+- [x] **CA-004-3:** La evaluación sobre `test` se ha ejecutado una única vez tras cerrar la selección, registrando de forma transparente si se cumplen o no los objetivos `Macro F1 > 0.75` y `MAE < 5 min/km`. *(Evidencia `models/m30-2024-v1/evaluation.json` sin reajuste sobre `test`: en clasificación `n=197,965`, **`Macro F1 = 0.7062`** (`no_cumple` frente a `> 0.75`, F1 Retención `0.6643`); en regresión `n=195,535`, **`MAE = 0.1951 min/km`** (`cumple` frente a `< 5.0`, RMSE `0.8050 min/km`).)*
+- [x] **CA-004-4:** `TrafficPredictor` supera todos los tests de la sección 7 sin depender de red, caché ni TUI. *(Verificado en `tests/models/`.)*

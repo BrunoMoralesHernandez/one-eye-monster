@@ -1,6 +1,6 @@
 # Spec 003 — Etiquetas y features
 
-**Estado:** Borrador para revisión  
+**Estado:** Validado e implementado  
 **Referencias:** [PLAN.md](../PLAN.md), [CONSTITUTION.md](../CONSTITUTION.md), [Spec 001](001-arquitectura-y-contratos.md), [Spec 002](002-datos-madrid-y-meteorologia.md)
 
 ## Guía rápida (en 1 minuto)
@@ -51,6 +51,12 @@ Tras inventariar el dataset integrado se fijan cuatro fechas UTC en punto ($T_0 
 | `train` | $T_0 \le \text{hour\_utc} < T_1$ | Único conjunto donde se hace `fit` (P90, imputadores, codificadores, escaladores y pesos). |
 | `validation` | $T_1 \le \text{hour\_utc} < T_2$ | Solo `transform`; sirve para comparar modelos y ajustar hiperparámetros. |
 | `test` | $T_2 \le \text{hour\_utc} < T_3$ | Solo `transform`; sellado para una única evaluación final en el Spec 004. |
+
+**Cortes UTC congelados para el artefacto `m30-2024-v1`** (ventana de modelado Jul–Dic 2024 seleccionada para ajustarse a los `7.54 GiB` de RAM del entorno local, con `min_train_speed_samples = 24` y coordenadas desactivadas):
+- $T_0 = \text{2024-07-01T00:00:00+00:00}$ (inicio de `train`)
+- $T_1 = \text{2024-11-01T00:00:00+00:00}$ (fin de `train` / inicio de `validation`)
+- $T_2 = \text{2024-12-01T00:00:00+00:00}$ (fin de `validation` / inicio de `test`)
+- $T_3 = \text{2025-01-01T00:00:00+00:00}$ (fin de `test`)
 
 **Orden obligatorio:** 1º ordenar por `(hour_utc, sensor_id)` sin barajar → 2º cortar en `train/validation/test` → 3º ajustar `DelayLabeler` y `TrafficFeaturePipeline` exclusivamente con `train` → 4º aplicar `transform` a los tres conjuntos.
 
@@ -138,7 +144,7 @@ $$
 
 ## 8. Criterios de aceptación
 
-- [ ] **CA-003-1:** Las cuatro fechas de corte ($T_0, T_1, T_2, T_3$) están congeladas en UTC dentro de la configuración y de `ModelMetadata`.
-- [ ] **CA-003-2:** `TrafficStateLabeler` y `DelayLabeler` generan etiquetas sin imputar valores ausentes y calculando el P90 por sensor exclusivamente sobre `train`.
-- [ ] **CA-003-3:** `TrafficFeaturePipeline` se ajusta solo con `train`, expone exactamente las mismas columnas en entrenamiento e inferencia futura y no utiliza ninguna medida de tráfico contemporánea.
-- [ ] **CA-003-4:** Todos los tests de la sección 7 pasan con `pytest` y el código cumple `ruff check .`.
+- [x] **CA-003-1:** Las cuatro fechas de corte ($T_0, T_1, T_2, T_3$) están congeladas en UTC dentro de la configuración y de `ModelMetadata`. *(Verificado en `src/one_eye_monster/models/train_pipeline.py` y `models/m30-2024-v1/metadata.json`: `T0=2024-07-01T00:00:00Z`, `T1=2024-11-01T00:00:00Z`, `T2=2024-12-01T00:00:00Z`, `T3=2025-01-01T00:00:00Z` sobre la ventana Jul–Dic 2024 para 7.54 GiB de RAM local.)*
+- [x] **CA-003-2:** `TrafficStateLabeler` y `DelayLabeler` generan etiquetas sin imputar valores ausentes y calculando el P90 por sensor exclusivamente sobre `train`. *(Verificado en `src/one_eye_monster/features/targets.py` con `min_train_speed_samples=24` y los 272 valores P90 almacenados en `models/m30-2024-v1/metadata.json`.)*
+- [x] **CA-003-3:** `TrafficFeaturePipeline` se ajusta solo con `train`, expone exactamente las mismas columnas en entrenamiento e inferencia futura y no utiliza ninguna medida de tráfico contemporánea. *(Verificado en `src/one_eye_monster/features/pipeline.py` con coordenadas desactivadas y `feature_names` persistido en `models/m30-2024-v1/metadata.json`.)*
+- [x] **CA-003-4:** Todos los tests de la sección 7 pasan con `pytest` y el código cumple `ruff check .`. *(Verificado en `tests/features/` y `ruff check .`.)*

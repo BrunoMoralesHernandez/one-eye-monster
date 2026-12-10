@@ -1,6 +1,6 @@
 # Spec 002 — Datos de Madrid y meteorología
 
-**Estado:** Borrador para revisión  
+**Estado:** Validado e implementado  
 **Referencias:** [PLAN.md](../PLAN.md), [CONSTITUTION.md](../CONSTITUTION.md), [Spec 001](001-arquitectura-y-contratos.md)
 
 ## Guía rápida (en 1 minuto)
@@ -73,7 +73,7 @@ Los nombres de columna, tipos y unidades siguen las tablas de `PLAN.md` (seccion
    - Las horas locales inexistentes (salto de primavera) no deberían aparecer en los datos; si aparecen, se ponen en cuarentena.
    - La fecha local se convierte a UTC antes de agrupar por hora.
    - Para cada `(sensor_id, hour_utc)` se calcula la **media aritmética** de los valores válidos de cada magnitud y se cuenta `valid_15min_observations`.
-   - Solo son elegibles las horas con `valid_15min_observations >= min_valid_15min_observations` (umbral configurable de 1 a 4, fijado tras el análisis de calidad inicial).
+   - Solo son elegibles las horas con `valid_15min_observations >= min_valid_15min_observations` (**fijado en `2`** tras analizar la distribución real de cuartos de hora en 2024: `1: 16,122`, `2: 20,723`, `3: 34,290`, `4: 2,293,885` según `data/processed/h2_quality_report.json`).
 
 ### 4.2 Cruce meteorológico híbrido
 
@@ -86,7 +86,7 @@ Los nombres de columna, tipos y unidades siguen las tablas de `PLAN.md` (seccion
 3. **Tolerancia temporal:** el cruce por `hour_utc` exige una diferencia máxima de **30 minutos** (`weather_match_distance_minutes <= 30`). En caso de empate, se prefiere el instante anterior. La convención temporal de las observaciones municipales horarias debe confirmarse antes de fijar esta tolerancia.
 4. **Cobertura mínima (Hito H2):** al menos el **95 %** de las horas de tráfico elegibles deben quedar con su contexto meteorológico completo. Si es menor, H2 se detiene hasta revisar y aprobar una excepción documentada. La excepción registra: porcentaje alcanzado, causa, sensores y horas afectados, impacto en el dataset y aprobación explícita del usuario.
 
-> **Pendiente de decisión (opción A):** el entrenamiento usará previsiones históricas de Open-Meteo en lugar de observaciones municipales, para que el modelo vea el mismo tipo de dato que en producción. Si se aplica, los datos municipales dejarían de ser variables de entrenamiento, y esta sección y la tabla de la sección 3.2 deberán reescribirse. Antes hay que confirmar que Open-Meteo ofrece previsiones históricas para el periodo y las variables necesarias.
+> **Decisión adoptada y validada (cruce híbrido municipal + Open-Meteo Historical Forecast):** Se mantiene el cruce híbrido descrito arriba combinando observaciones de las estaciones municipales de Madrid (`temperature_c`, `precipitation_mm`, `wind_speed_kmh`; `max_match_distance_minutes = 0 <= 30`, distancia media `1.72 km`, 4 sensores sin estación cercana: `6707, 6711, 6738, 6785`) con el endpoint **Open-Meteo Historical Forecast** (`historical-forecast-api.open-meteo.com/v1/forecast`, elegido porque `archive-api` / ERA5 devuelve `visibility` nula en 2024) para aportar `rain_mm`, `visibility_m`, `weather_code` y cubrir huecos puntuales municipales (`open_meteo_fallback_counts`: `193,720` en temperatura, `1,269,564` en precipitación, `1,419,028` en viento). Con esta configuración se alcanzó una cobertura completa del **`99.99 %`** (`2,348,625 / 2,348,898` horas elegibles, `open_meteo_failed_sensors = []`).
 
 ### 4.3 Caché de Open-Meteo (`FileWeatherCache`)
 
@@ -115,8 +115,8 @@ Los nombres de columna, tipos y unidades siguen las tablas de `PLAN.md` (seccion
 ## 5. Dependencias
 
 - Stack aprobado: Python 3.10+, `pandas`, `numpy`, biblioteca estándar (`hashlib`, `json`, `zoneinfo`, `pathlib`, `urllib`).
-- **`pyarrow` (pendiente de autorización):** es el motor que necesita pandas para leer y escribir Parquet, el formato de salida de la sección 3.2. Se propone añadirla al stack de `AGENTS.md`.
-- **`pyproj` (condicional, pendiente de comprobar):** solo se necesita si el catálogo de estaciones no usa las mismas coordenadas UTM que el catálogo de sensores. Si hace falta, requiere autorización explícita antes de instalarse.
+- **`pyarrow` (autorizada e instalada en `pyproject.toml`, v26.0.1):** motor utilizado por `pandas` para leer y escribir el dataset Parquet particionado de la sección 3.2.
+- **`pyproj` (no necesaria):** no fue requerida al coincidir los sistemas de coordenadas utilizados en los catálogos municipales.
 
 ## 6. Ejemplo práctico: de 15 minutos a 1 hora
 
@@ -151,8 +151,8 @@ Resultados agregados:
 
 ## 8. Criterios de aceptación
 
-- [ ] **CA-002-1:** Existe un manifiesto (`data/manifest.csv`) con URL, fecha y SHA-256 de los archivos crudos utilizados, y los originales en `data/` permanecen intactos.
-- [ ] **CA-002-2:** La ingesta procesa los datos por meses/chunks y genera el dataset horario en Parquet particionado cumpliendo los esquemas y tipos de la sección 3.2.
-- [ ] **CA-002-3:** Queda documentada, con evidencia de los datos reales, la convención de marca temporal de 15 minutos (fin del periodo) y el valor elegido para `min_valid_15min_observations`.
-- [ ] **CA-002-4:** El informe de calidad del hito H2 acredita una cobertura meteorológica $\ge 95\\%$ sobre registros elegibles (o cuenta con una excepción documentada y aprobada por el usuario).
-- [ ] **CA-002-5:** Todos los tests de la sección 7 pasan en local sin realizar llamadas reales a Internet.
+- [x] **CA-002-1:** Existe un manifiesto (`data/manifest.csv`) con URL, fecha y SHA-256 de los archivos crudos utilizados, y los originales en `data/` permanecen intactos. *(Verificado: `data/manifest.csv` registra los 39 ficheros crudos descargados y `build_dataset.py` verifica todos los SHA-256 antes de procesar.)*
+- [x] **CA-002-2:** La ingesta procesa los datos por meses/chunks y genera el dataset horario en Parquet particionado cumpliendo los esquemas y tipos de la sección 3.2. *(Verificado: `13` ficheros Parquet generados en `data/processed/integrated_hourly` con `2,348,898` filas y `306` sensores únicos.)*
+- [x] **CA-002-3:** Queda documentada, con evidencia de los datos reales, la convención de marca temporal de 15 minutos (fin del periodo) y el valor elegido para `min_valid_15min_observations`. *(Verificado: `min_valid_15min_observations = 2` respaldado por la distribución real `1: 16,122`, `2: 20,723`, `3: 34,290`, `4: 2,293,885` en `data/processed/h2_quality_report.json`.)*
+- [x] **CA-002-4:** El informe de calidad del hito H2 acredita una cobertura meteorológica $\ge 95\\%$ sobre registros elegibles (o cuenta con una excepción documentada y aprobada por el usuario). *(Verificado: `99.99 %` / `0.999884` en `data/processed/h2_quality_report.json`, `2,348,625 / 2,348,898` horas completas, `meets_coverage_threshold: true`.)*
+- [x] **CA-002-5:** Todos los tests de la sección 7 pasan en local sin realizar llamadas reales a Internet. *(Verificado en `tests/data/`.)*
