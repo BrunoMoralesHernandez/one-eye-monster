@@ -293,3 +293,58 @@ def test_train_pipeline_excludes_unseen_sensors_in_val_and_test(
     )
     loaded = ModelArtifact.load(artifact_dir)
     assert loaded.metadata.supported_sensor_ids == [1001, 1002]
+
+
+def test_train_pipeline_two_stage_execution_cleans_staging(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Two-stage classification + regression execution produces a valid ModelArtifact."""
+    processed_dir = tmp_path / "processed"
+    models_dir = tmp_path / "models"
+    export_partitioned_parquet(_build_synthetic_integrated_df(), processed_dir)
+
+    monkeypatch.setattr(
+        train_pipeline,
+        "build_production_classification_candidates",
+        lambda random_state=42, n_jobs=-1: {
+            "logistic_regression": LogisticRegression(max_iter=100, random_state=random_state),
+        },
+    )
+    monkeypatch.setattr(
+        train_pipeline,
+        "build_production_regression_candidates",
+        lambda random_state=42, n_jobs=-1: {
+            "ridge": Ridge(random_state=random_state),
+        },
+    )
+
+    common_args = [
+        "--dataset-dir",
+        str(processed_dir),
+        "--models-dir",
+        str(models_dir),
+        "--model-version",
+        "m30-twostage-v1",
+        "--t0",
+        "2024-01-01T00:00:00+00:00",
+        "--t1",
+        "2024-02-01T00:00:00+00:00",
+        "--t2",
+        "2024-03-01T00:00:00+00:00",
+        "--t3",
+        "2024-04-01T00:00:00+00:00",
+        "--min-train-speed-samples",
+        "24",
+    ]
+    staging_dir = train_pipeline.main([*common_args, "--stage", "classification"])
+    assert staging_dir.is_dir()
+
+    artifact_dir = train_pipeline.main([*common_args, "--stage", "regression"])
+    assert not staging_dir.exists()
+    loaded = ModelArtifact.load(artifact_dir)
+    assert loaded.metadata.model_version == "m30-twostage-v1"
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["classification"]["selected_model"] == "logistic_regression"
+    assert summary["regression"]["selected_model"] == "ridge"
