@@ -239,3 +239,57 @@ def test_train_pipeline_cli_end_to_end(
     assert "validation_mae_min_per_km" in summary["regression"]
     assert "test_mae_min_per_km" in summary["regression"]
     assert summary["regression"]["target_status"] in ("cumple", "no_cumple")
+
+
+def test_train_pipeline_excludes_unseen_sensors_in_val_and_test(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sensors introduced after train are excluded cleanly from val/test evaluation."""
+    base_df = _build_synthetic_integrated_df()
+    # Add an unseen sensor 9999 appearing only in validation (Feb) and test (Mar).
+    extra = base_df.loc[(base_df["sensor_id"] == 1001) & (base_df["hour_utc"] >= "2024-02-01")].copy()
+    extra["sensor_id"] = np.int32(9999)
+    combined = pd.concat([base_df, extra], ignore_index=True)
+
+    processed_dir = tmp_path / "processed"
+    models_dir = tmp_path / "models"
+    export_partitioned_parquet(combined, processed_dir)
+
+    monkeypatch.setattr(
+        train_pipeline,
+        "build_production_classification_candidates",
+        lambda random_state=42, n_jobs=-1: {
+            "logistic_regression": LogisticRegression(max_iter=100, random_state=random_state),
+        },
+    )
+    monkeypatch.setattr(
+        train_pipeline,
+        "build_production_regression_candidates",
+        lambda random_state=42, n_jobs=-1: {
+            "ridge": Ridge(random_state=random_state),
+        },
+    )
+
+    artifact_dir = train_pipeline.main(
+        [
+            "--dataset-dir",
+            str(processed_dir),
+            "--models-dir",
+            str(models_dir),
+            "--model-version",
+            "m30-unseen-test-v1",
+            "--t0",
+            "2024-01-01T00:00:00+00:00",
+            "--t1",
+            "2024-02-01T00:00:00+00:00",
+            "--t2",
+            "2024-03-01T00:00:00+00:00",
+            "--t3",
+            "2024-04-01T00:00:00+00:00",
+            "--min-train-speed-samples",
+            "24",
+        ]
+    )
+    loaded = ModelArtifact.load(artifact_dir)
+    assert loaded.metadata.supported_sensor_ids == [1001, 1002]

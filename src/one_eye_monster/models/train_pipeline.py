@@ -6,6 +6,7 @@ import argparse
 import gc
 import hashlib
 import json
+import sys
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
@@ -243,12 +244,39 @@ def run_training_pipeline(
     feature_pipeline = TrafficFeaturePipeline(include_coordinates=include_coordinates).fit(
         splits.train
     )
+    val_known_mask = splits.validation["sensor_id"].isin(feature_pipeline.supported_sensor_ids_)
+    test_known_mask = splits.test["sensor_id"].isin(feature_pipeline.supported_sensor_ids_)
+    val_filtered = splits.validation.loc[val_known_mask]
+    test_filtered = splits.test.loc[test_known_mask]
+
+    y_cls_val = y_cls_val.loc[val_known_mask]
+    y_del_val = y_del_val.loc[val_known_mask]
+    y_cls_test = y_cls_test.loc[test_known_mask]
+    y_del_test = y_del_test.loc[test_known_mask]
+
+    unseen_val_rows = int((~val_known_mask).sum())
+    unseen_test_rows = int((~test_known_mask).sum())
+    print(
+        f"[train] Splits -> train={len(splits.train)}, val={len(val_filtered)} "
+        f"(unseen_sensor_rows_excluded={unseen_val_rows}), test={len(test_filtered)} "
+        f"(unseen_sensor_rows_excluded={unseen_test_rows}), "
+        f"supported_sensors={len(supported_sensors)}.",
+        file=sys.stderr,
+        flush=True,
+    )
+
     x_train = feature_pipeline.transform(splits.train)
-    x_val = feature_pipeline.transform(splits.validation)
-    x_test = feature_pipeline.transform(splits.test)
+    x_val = feature_pipeline.transform(val_filtered)
+    x_test = feature_pipeline.transform(test_filtered)
     feature_names = list(feature_pipeline.feature_names_)
-    del splits
+    del splits, val_filtered, test_filtered
     gc.collect()
+    print(
+        f"[train] Feature matrix ready: {x_train.shape[0]}x{x_train.shape[1]}. "
+        "Training classification models...",
+        file=sys.stderr,
+        flush=True,
+    )
 
     cls_trainer = CongestionTrainer(
         random_state=random_state,
@@ -263,6 +291,12 @@ def run_training_pipeline(
     cls_candidates_val = dict(cls_trainer.candidates_validation_metrics_)
     del cls_trainer
     gc.collect()
+    print(
+        f"[train] Classification done: selected={cls_name}, "
+        f"test_macro_f1={cls_test['macro_f1']:.4f}. Training regression models...",
+        file=sys.stderr,
+        flush=True,
+    )
 
     reg_trainer = DelayTrainer(
         random_state=random_state,
@@ -277,6 +311,12 @@ def run_training_pipeline(
     reg_candidates_val = dict(reg_trainer.candidates_validation_metrics_)
     del reg_trainer
     gc.collect()
+    print(
+        f"[train] Regression done: selected={reg_name}, "
+        f"test_mae={reg_test['mae_min_per_km']:.4f} min/km. Saving artifact...",
+        file=sys.stderr,
+        flush=True,
+    )
 
     metadata = ModelMetadata(
         model_version=model_version,
