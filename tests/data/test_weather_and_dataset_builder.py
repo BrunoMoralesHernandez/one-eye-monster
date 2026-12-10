@@ -335,3 +335,17 @@ def test_partitioned_parquet_export_and_offline_open_meteo_client_integration(
 
     reloaded = load_partitioned_parquet(out_dir)
     pd.testing.assert_frame_equal(integrated, reloaded)
+
+
+def test_weather_station_catalog_handles_accented_codigo_corto(tmp_path: Path) -> None:
+    """MadridWeatherStationCatalog normaliza 'CÓDIGO_CORTO' con tilde sin confundirlo con 'ESTACION'."""
+    stations_csv = tmp_path / "estaciones.csv"
+    stations_csv.write_text(
+        "CÓDIGO;CÓDIGO_CORTO;ESTACION;LATITUD;LONGITUD\n"
+        "28079004;4;Plaza España;40.4238823;-3.7122567\n"
+        "28079102;102;J.M.D. Moratalaz;40.4079517;-3.6453104\n",
+        encoding="utf-8",
+    )
+    df = MadridWeatherStationCatalog().load_file(stations_csv)
+    assert df["station_id"].tolist() == ["102", "4"]
+    assert df["station_name"].tolist() == ["J.M.D. Moratalaz", "Plaza España"]

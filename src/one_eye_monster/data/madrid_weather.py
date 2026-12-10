@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -63,8 +64,12 @@ _UTM_Y_ALIASES: tuple[str, ...] = ("coordenada_y_etrs89", "utm_y", "y")
 
 
 def _clean_col(name: str) -> str:
-    """Normaliza un nombre de columna eliminando BOM, espacios y mayúsculas."""
-    return name.lstrip("\ufeff").strip().lower()
+    """Normaliza un nombre de columna eliminando BOM, tildes, espacios y mayúsculas."""
+    stripped = name.lstrip("\ufeff").strip()
+    ascii_folded = "".join(
+        ch for ch in unicodedata.normalize("NFKD", stripped) if not unicodedata.combining(ch)
+    )
+    return ascii_folded.lower()
 
 
 def _parse_float(series: pd.Series) -> pd.Series:
