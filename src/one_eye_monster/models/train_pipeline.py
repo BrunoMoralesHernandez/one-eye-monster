@@ -45,13 +45,13 @@ from one_eye_monster.models.training import (
 DEFAULT_DATASET_DIR: Path = Path("data/processed/integrated_hourly")
 DEFAULT_MODELS_DIR: Path = Path("models")
 DEFAULT_MODEL_VERSION: str = "m30-2024-v1"
-DEFAULT_T0: str = "2024-01-01T00:00:00+00:00"
-DEFAULT_T1: str = "2024-09-01T00:00:00+00:00"
-DEFAULT_T2: str = "2024-11-01T00:00:00+00:00"
+DEFAULT_T0: str = "2024-07-01T00:00:00+00:00"
+DEFAULT_T1: str = "2024-11-01T00:00:00+00:00"
+DEFAULT_T2: str = "2024-12-01T00:00:00+00:00"
 DEFAULT_T3: str = "2025-01-01T00:00:00+00:00"
 DEFAULT_MIN_TRAIN_SPEED_SAMPLES: int = 24
 DEFAULT_RANDOM_STATE: int = 42
-DEFAULT_N_JOBS: int = -1
+DEFAULT_N_JOBS: int = 4
 
 
 def compute_dataset_fingerprint(dataset_dir: Path) -> str:
@@ -100,16 +100,16 @@ def build_production_classification_candidates(
         Mapping from canonical candidate name to unfitted estimator instance.
     """
     return {
-        "logistic_regression": LogisticRegression(max_iter=500, random_state=random_state),
+        "logistic_regression": LogisticRegression(max_iter=300, random_state=random_state),
         "random_forest": RandomForestClassifier(
-            n_estimators=100,
-            max_depth=16,
-            min_samples_leaf=20,
+            n_estimators=60,
+            max_depth=14,
+            min_samples_leaf=30,
             random_state=random_state,
             n_jobs=n_jobs,
         ),
         "hist_gradient_boosting": HistGradientBoostingClassifier(
-            max_iter=200,
+            max_iter=150,
             max_depth=8,
             random_state=random_state,
         ),
@@ -139,14 +139,14 @@ def build_production_regression_candidates(
     return {
         "ridge": Ridge(random_state=random_state),
         "random_forest": RandomForestRegressor(
-            n_estimators=100,
-            max_depth=16,
-            min_samples_leaf=20,
+            n_estimators=60,
+            max_depth=14,
+            min_samples_leaf=30,
             random_state=random_state,
             n_jobs=n_jobs,
         ),
         "hist_gradient_boosting": HistGradientBoostingRegressor(
-            max_iter=200,
+            max_iter=150,
             max_depth=8,
             random_state=random_state,
         ),
@@ -267,9 +267,8 @@ def run_training_pipeline(
 
     x_train = feature_pipeline.transform(splits.train)
     x_val = feature_pipeline.transform(val_filtered)
-    x_test = feature_pipeline.transform(test_filtered)
     feature_names = list(feature_pipeline.feature_names_)
-    del splits, val_filtered, test_filtered
+    del splits, val_filtered
     gc.collect()
     print(
         f"[train] Feature matrix ready: {x_train.shape[0]}x{x_train.shape[1]}. "
@@ -286,7 +285,9 @@ def run_training_pipeline(
         ),
     )
     cls_name, best_clf = cls_trainer.fit_and_select(x_train, y_cls_train, x_val, y_cls_val)
+    x_test = feature_pipeline.transform(test_filtered)
     cls_test = cls_trainer.evaluate_test(x_test, y_cls_test)
+    del x_test
     cls_baseline_val = dict(cls_trainer.baseline_validation_metrics_)
     cls_candidates_val = dict(cls_trainer.candidates_validation_metrics_)
     del cls_trainer
@@ -306,7 +307,12 @@ def run_training_pipeline(
         ),
     )
     reg_name, best_reg = reg_trainer.fit_and_select(x_train, y_del_train, x_val, y_del_val)
+    del x_train, x_val
+    gc.collect()
+    x_test = feature_pipeline.transform(test_filtered)
+    del test_filtered
     reg_test = reg_trainer.evaluate_test(x_test, y_del_test)
+    del x_test
     reg_baseline_val = dict(reg_trainer.baseline_validation_metrics_)
     reg_candidates_val = dict(reg_trainer.candidates_validation_metrics_)
     del reg_trainer

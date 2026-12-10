@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gc
+import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -175,6 +177,8 @@ def _filter_valid_classification_rows(
     """Filtra filas con etiqueta de clasificación válida (no nula)."""
     y_series = pd.Series(y, index=X.index) if not isinstance(y, pd.Series) else y.reindex(X.index)
     mask = y_series.notna()
+    if bool(mask.all()):
+        return X, y_series.astype("int64").to_numpy()
     return X.loc[mask], y_series.loc[mask].astype("int64").to_numpy()
 
 
@@ -186,6 +190,8 @@ def _filter_valid_regression_rows(
     y_series = pd.Series(y, index=X.index) if not isinstance(y, pd.Series) else y.reindex(X.index)
     numeric = pd.to_numeric(y_series, errors="coerce").to_numpy(dtype=np.float64)
     mask = np.isfinite(numeric)
+    if bool(mask.all()):
+        return X, numeric
     return X.iloc[np.flatnonzero(mask)], numeric[mask]
 
 
@@ -378,25 +384,38 @@ class CongestionTrainer:
 
         # 3. Entrenamiento y selección sobre validation (Macro F1, desempate F1 Retención).
         self.candidates_validation_metrics_ = {}
-        fitted_models: dict[str, Any] = {}
+        best_name: str | None = None
+        best_model: Any | None = None
+        best_key: tuple[float, float, str] | None = None
 
         for name, estimator in self._candidates.items():
             model = clone(estimator)
             model.fit(x_tr, y_tr, sample_weight=train_sample_weights)
             val_preds = model.predict(x_va)
-            self.candidates_validation_metrics_[name] = evaluate_classification(y_va, val_preds)
-            fitted_models[name] = model
+            metrics = evaluate_classification(y_va, val_preds)
+            self.candidates_validation_metrics_[name] = metrics
+            score_key = (float(metrics["macro_f1"]), float(metrics["retention_f1"]), name)
+            print(
+                f"[CongestionTrainer] {name}: val_macro_f1={score_key[0]:.4f}, "
+                f"retention_f1={score_key[1]:.4f}",
+                file=sys.stderr,
+                flush=True,
+            )
+            if best_key is None or score_key > best_key:
+                old_best = best_model
+                best_key = score_key
+                best_name = name
+                best_model = model
+                if old_best is not None:
+                    del old_best
+                    gc.collect()
+            else:
+                del model
+                gc.collect()
 
-        best_name = max(
-            fitted_models.keys(),
-            key=lambda n: (
-                self.candidates_validation_metrics_[n]["macro_f1"],
-                self.candidates_validation_metrics_[n]["retention_f1"],
-                n,
-            ),
-        )
+        assert best_name is not None and best_model is not None
         self.selected_model_name_ = best_name
-        self.selected_model_ = fitted_models[best_name]
+        self.selected_model_ = best_model
         self.test_metrics_ = None
         self._test_evaluated = False
         return best_name, self.selected_model_
@@ -492,25 +511,42 @@ class DelayTrainer:
 
         # 2. Entrenamiento y selección sobre validation (menor MAE, desempate menor RMSE).
         self.candidates_validation_metrics_ = {}
-        fitted_models: dict[str, Any] = {}
+        best_name: str | None = None
+        best_model: Any | None = None
+        best_key: tuple[float, float, str] | None = None
 
         for name, estimator in self._candidates.items():
             model = clone(estimator)
             model.fit(x_tr, y_tr)
             val_preds = model.predict(x_va)
-            self.candidates_validation_metrics_[name] = evaluate_regression(y_va, val_preds)
-            fitted_models[name] = model
+            metrics = evaluate_regression(y_va, val_preds)
+            self.candidates_validation_metrics_[name] = metrics
+            score_key = (
+                float(metrics["mae_min_per_km"]),
+                float(metrics["rmse_min_per_km"]),
+                name,
+            )
+            print(
+                f"[DelayTrainer] {name}: val_mae={score_key[0]:.4f} min/km, "
+                f"rmse={score_key[1]:.4f}",
+                file=sys.stderr,
+                flush=True,
+            )
+            if best_key is None or score_key < best_key:
+                old_best = best_model
+                best_key = score_key
+                best_name = name
+                best_model = model
+                if old_best is not None:
+                    del old_best
+                    gc.collect()
+            else:
+                del model
+                gc.collect()
 
-        best_name = min(
-            fitted_models.keys(),
-            key=lambda n: (
-                self.candidates_validation_metrics_[n]["mae_min_per_km"],
-                self.candidates_validation_metrics_[n]["rmse_min_per_km"],
-                n,
-            ),
-        )
+        assert best_name is not None and best_model is not None
         self.selected_model_name_ = best_name
-        self.selected_model_ = fitted_models[best_name]
+        self.selected_model_ = best_model
         self.test_metrics_ = None
         self._test_evaluated = False
         return best_name, self.selected_model_

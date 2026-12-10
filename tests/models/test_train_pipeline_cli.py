@@ -118,13 +118,13 @@ def test_production_candidate_factories_match_spec_004() -> None:
         "xgboost",
     ]
     assert isinstance(clf_candidates["logistic_regression"], LogisticRegression)
-    assert clf_candidates["logistic_regression"].max_iter == 500
+    assert clf_candidates["logistic_regression"].max_iter == 300
     assert isinstance(clf_candidates["random_forest"], RandomForestClassifier)
-    assert clf_candidates["random_forest"].n_estimators == 100
-    assert clf_candidates["random_forest"].max_depth == 16
-    assert clf_candidates["random_forest"].min_samples_leaf == 20
+    assert clf_candidates["random_forest"].n_estimators == 60
+    assert clf_candidates["random_forest"].max_depth == 14
+    assert clf_candidates["random_forest"].min_samples_leaf == 30
     assert isinstance(clf_candidates["hist_gradient_boosting"], HistGradientBoostingClassifier)
-    assert clf_candidates["hist_gradient_boosting"].max_iter == 200
+    assert clf_candidates["hist_gradient_boosting"].max_iter == 150
     assert clf_candidates["hist_gradient_boosting"].max_depth == 8
     assert isinstance(clf_candidates["xgboost"], _ContiguousClassXGBClassifier)
     assert clf_candidates["xgboost"].n_estimators == 200
@@ -141,11 +141,11 @@ def test_production_candidate_factories_match_spec_004() -> None:
     ]
     assert isinstance(reg_candidates["ridge"], Ridge)
     assert isinstance(reg_candidates["random_forest"], RandomForestRegressor)
-    assert reg_candidates["random_forest"].n_estimators == 100
-    assert reg_candidates["random_forest"].max_depth == 16
-    assert reg_candidates["random_forest"].min_samples_leaf == 20
+    assert reg_candidates["random_forest"].n_estimators == 60
+    assert reg_candidates["random_forest"].max_depth == 14
+    assert reg_candidates["random_forest"].min_samples_leaf == 30
     assert isinstance(reg_candidates["hist_gradient_boosting"], HistGradientBoostingRegressor)
-    assert reg_candidates["hist_gradient_boosting"].max_iter == 200
+    assert reg_candidates["hist_gradient_boosting"].max_iter == 150
     assert reg_candidates["hist_gradient_boosting"].max_depth == 8
     assert isinstance(reg_candidates["xgboost"], XGBRegressor)
     assert reg_candidates["xgboost"].n_estimators == 200
