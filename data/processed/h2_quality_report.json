@@ -1,0 +1,70 @@
+{
+  "traffic_load_stats": {
+    "rows_read": 156688066,
+    "rows_filtered_non_m30": 147076612,
+    "rows_filtered_error": 0,
+    "negative_values_converted": 0,
+    "exact_duplicates_removed": 0,
+    "conflicting_duplicates_quarantined": 0,
+    "ambiguous_quarantined_rows": 273,
+    "nonexistent_dst_quarantined_rows": 271
+  },
+  "valid_15min_observations_distribution": {
+    "1": 16122,
+    "2": 20723,
+    "3": 34290,
+    "4": 2293885
+  },
+  "min_valid_15min_observations": 2,
+  "dataset_quality_report": {
+    "eligible_traffic_hours": 2348898,
+    "matched_weather_hours": 2348894,
+    "complete_weather_hours": 2348625,
+    "weather_coverage_ratio": 0.9998837752852614,
+    "min_weather_coverage_ratio": 0.95,
+    "meets_coverage_threshold": true,
+    "pre_min_year_rows_excluded": 0,
+    "sensors_without_nearby_station": [
+      6707,
+      6711,
+      6738,
+      6785
+    ],
+    "open_meteo_fallback_counts": {
+      "temperature_c": 193720,
+      "precipitation_mm": 1269564,
+      "wind_speed_kmh": 1419028
+    },
+    "open_meteo_failed_sensors": [],
+    "null_counts": {
+      "sensor_id": 0,
+      "hour_utc": 0,
+      "local_datetime": 0,
+      "intensity_vph": 0,
+      "occupancy_pct": 0,
+      "road_load": 0,
+      "avg_speed_kmh": 22815,
+      "valid_15min_observations": 0,
+      "temperature_c": 10,
+      "precipitation_mm": 145,
+      "rain_mm": 273,
+      "visibility_m": 273,
+      "wind_speed_kmh": 161,
+      "weather_code": 273,
+      "weather_source": 4,
+      "source_location_id": 4,
+      "weather_match_distance_minutes": 4,
+      "station_distance_km": 33823,
+      "municipal_fields_count": 0
+    },
+    "max_match_distance_minutes": 0,
+    "mean_station_distance_km": 1.7212271690368652
+  },
+  "parquet_files_count": 13,
+  "total_integrated_rows": 2348898,
+  "unique_sensors": 306,
+  "time_range_utc": {
+    "min_hour_utc": "2023-12-31T23:00:00+00:00",
+    "max_hour_utc": "2024-12-31T22:00:00+00:00"
+  }
+}

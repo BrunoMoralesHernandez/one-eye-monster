@@ -1,0 +1,438 @@
+{
+  "classification": {
+    "baseline_validation": {
+      "confusion_matrix_4x4": [
+        [
+          74179,
+          0,
+          0,
+          0
+        ],
+        [
+          48408,
+          0,
+          0,
+          0
+        ],
+        [
+          43208,
+          0,
+          0,
+          0
+        ],
+        [
+          26919,
+          0,
+          0,
+          0
+        ]
+      ],
+      "macro_f1": 0.13896767618483813,
+      "meets_target_macro_f1": false,
+      "n_samples": 192714,
+      "per_class": {
+        "0": {
+          "f1": 0.5558707047393525,
+          "name": "FLUIDO",
+          "precision": 0.38491754620837093,
+          "recall": 1.0,
+          "support": 74179
+        },
+        "1": {
+          "f1": 0.0,
+          "name": "MODERADO",
+          "precision": 0.0,
+          "recall": 0.0,
+          "support": 48408
+        },
+        "2": {
+          "f1": 0.0,
+          "name": "DENSO",
+          "precision": 0.0,
+          "recall": 0.0,
+          "support": 43208
+        },
+        "3": {
+          "f1": 0.0,
+          "name": "RETENCION",
+          "precision": 0.0,
+          "recall": 0.0,
+          "support": 26919
+        }
+      },
+      "retention_f1": 0.0,
+      "target_status": "no_cumple"
+    },
+    "candidates_validation": {
+      "hist_gradient_boosting": {
+        "confusion_matrix_4x4": [
+          [
+            66353,
+            7031,
+            559,
+            236
+          ],
+          [
+            3196,
+            35736,
+            7649,
+            1827
+          ],
+          [
+            84,
+            4075,
+            28403,
+            10646
+          ],
+          [
+            6,
+            125,
+            2531,
+            24257
+          ]
+        ],
+        "macro_f1": 0.7803305040348847,
+        "meets_target_macro_f1": true,
+        "n_samples": 192714,
+        "per_class": {
+          "0": {
+            "f1": 0.9227356798175472,
+            "name": "FLUIDO",
+            "precision": 0.9528137968666982,
+            "recall": 0.8944984429555535,
+            "support": 74179
+          },
+          "1": {
+            "f1": 0.7493787680209698,
+            "name": "MODERADO",
+            "precision": 0.7608746566738348,
+            "recall": 0.7382250867625186,
+            "support": 48408
+          },
+          "2": {
+            "f1": 0.6898117789921069,
+            "name": "DENSO",
+            "precision": 0.7256399775177559,
+            "recall": 0.6573551194223292,
+            "support": 43208
+          },
+          "3": {
+            "f1": 0.7593957893089145,
+            "name": "RETENCION",
+            "precision": 0.656197586971812,
+            "recall": 0.9011107396262863,
+            "support": 26919
+          }
+        },
+        "retention_f1": 0.7593957893089145,
+        "target_status": "cumple"
+      },
+      "logistic_regression": {
+        "confusion_matrix_4x4": [
+          [
+            51053,
+            9375,
+            5892,
+            7859
+          ],
+          [
+            4743,
+            23778,
+            12119,
+            7768
+          ],
+          [
+            624,
+            3548,
+            18094,
+            20942
+          ],
+          [
+            132,
+            399,
+            2217,
+            24171
+          ]
+        ],
+        "macro_f1": 0.583134114164805,
+        "meets_target_macro_f1": false,
+        "n_samples": 192714,
+        "per_class": {
+          "0": {
+            "f1": 0.7810389272628527,
+            "name": "FLUIDO",
+            "precision": 0.9027620596972697,
+            "recall": 0.6882406071799296,
+            "support": 74179
+          },
+          "1": {
+            "f1": 0.5561584880946812,
+            "name": "MODERADO",
+            "precision": 0.6409164420485175,
+            "recall": 0.4911998016856718,
+            "support": 48408
+          },
+          "2": {
+            "f1": 0.44386115540291915,
+            "name": "DENSO",
+            "precision": 0.472156985543552,
+            "recall": 0.418765043510461,
+            "support": 43208
+          },
+          "3": {
+            "f1": 0.5514778858987668,
+            "name": "RETENCION",
+            "precision": 0.397942048073757,
+            "recall": 0.89791597013262,
+            "support": 26919
+          }
+        },
+        "retention_f1": 0.5514778858987668,
+        "target_status": "no_cumple"
+      },
+      "random_forest": {
+        "confusion_matrix_4x4": [
+          [
+            68292,
+            1893,
+            541,
+            3453
+          ],
+          [
+            20816,
+            8266,
+            1242,
+            18084
+          ],
+          [
+            9135,
+            7120,
+            1684,
+            25269
+          ],
+          [
+            2366,
+            2440,
+            385,
+            21728
+          ]
+        ],
+        "macro_f1": 0.38772999827910926,
+        "meets_target_macro_f1": false,
+        "n_samples": 192714,
+        "per_class": {
+          "0": {
+            "f1": 0.7814266425612743,
+            "name": "FLUIDO",
+            "precision": 0.6787861920901709,
+            "recall": 0.9206379163914316,
+            "support": 74179
+          },
+          "1": {
+            "f1": 0.2426644355395071,
+            "name": "MODERADO",
+            "precision": 0.419189614077793,
+            "recall": 0.1707568996860023,
+            "support": 48408
+          },
+          "2": {
+            "f1": 0.07156821079473014,
+            "name": "DENSO",
+            "precision": 0.4371754932502596,
+            "recall": 0.03897426402518052,
+            "support": 43208
+          },
+          "3": {
+            "f1": 0.45526070422092546,
+            "name": "RETENCION",
+            "precision": 0.31703971751247556,
+            "recall": 0.8071622274230098,
+            "support": 26919
+          }
+        },
+        "retention_f1": 0.45526070422092546,
+        "target_status": "no_cumple"
+      },
+      "xgboost": {
+        "confusion_matrix_4x4": [
+          [
+            64786,
+            7578,
+            792,
+            1023
+          ],
+          [
+            3383,
+            29516,
+            8645,
+            6864
+          ],
+          [
+            225,
+            3439,
+            23677,
+            15867
+          ],
+          [
+            22,
+            169,
+            2515,
+            24213
+          ]
+        ],
+        "macro_f1": 0.7046133792614782,
+        "meets_target_macro_f1": false,
+        "n_samples": 192714,
+        "per_class": {
+          "0": {
+            "f1": 0.9086714120410954,
+            "name": "FLUIDO",
+            "precision": 0.9469422357343311,
+            "recall": 0.8733738659189259,
+            "support": 74179
+          },
+          "1": {
+            "f1": 0.6624621254629111,
+            "name": "MODERADO",
+            "precision": 0.7251732101616628,
+            "recall": 0.609733928276318,
+            "support": 48408
+          },
+          "2": {
+            "f1": 0.6006570518918781,
+            "name": "DENSO",
+            "precision": 0.6645429285132898,
+            "recall": 0.5479772264395483,
+            "support": 43208
+          },
+          "3": {
+            "f1": 0.6466629276500281,
+            "name": "RETENCION",
+            "precision": 0.5047845393708175,
+            "recall": 0.8994762063969687,
+            "support": 26919
+          }
+        },
+        "retention_f1": 0.6466629276500281,
+        "target_status": "no_cumple"
+      }
+    },
+    "selected_model": "hist_gradient_boosting",
+    "test": {
+      "confusion_matrix_4x4": [
+        [
+          68484,
+          10318,
+          1020,
+          641
+        ],
+        [
+          4496,
+          33628,
+          9429,
+          3930
+        ],
+        [
+          844,
+          5044,
+          24301,
+          12350
+        ],
+        [
+          369,
+          258,
+          2759,
+          20094
+        ]
+      ],
+      "macro_f1": 0.7061973442104681,
+      "meets_target_macro_f1": false,
+      "n_samples": 197965,
+      "per_class": {
+        "0": {
+          "f1": 0.8856300434512725,
+          "name": "FLUIDO",
+          "precision": 0.9230520399498605,
+          "recall": 0.8511241191603595,
+          "support": 80463
+        },
+        "1": {
+          "f1": 0.6676792645759498,
+          "name": "MODERADO",
+          "precision": 0.6828297595841456,
+          "recall": 0.6531864887438572,
+          "support": 51483
+        },
+        "2": {
+          "f1": 0.6071607035778532,
+          "name": "DENSO",
+          "precision": 0.6478711775840464,
+          "recall": 0.5712640165495193,
+          "support": 42539
+        },
+        "3": {
+          "f1": 0.6643193652367965,
+          "name": "RETENCION",
+          "precision": 0.5428610022963664,
+          "recall": 0.8557921635434412,
+          "support": 23480
+        }
+      },
+      "retention_f1": 0.6643193652367965,
+      "target_status": "no_cumple"
+    }
+  },
+  "regression": {
+    "baseline_validation": {
+      "mae_min_per_km": 0.2142765005865299,
+      "median_abs_error_min_per_km": 0.0379524496383965,
+      "meets_target_mae": true,
+      "n_samples": 190370,
+      "rmse_min_per_km": 1.080116196765862,
+      "target_status": "cumple"
+    },
+    "candidates_validation": {
+      "hist_gradient_boosting": {
+        "mae_min_per_km": 0.20010989096733545,
+        "median_abs_error_min_per_km": 0.07591532117799277,
+        "meets_target_mae": true,
+        "n_samples": 190370,
+        "rmse_min_per_km": 0.9081250662288582,
+        "target_status": "cumple"
+      },
+      "random_forest": {
+        "mae_min_per_km": 0.2229417619846138,
+        "median_abs_error_min_per_km": 0.07048666041428289,
+        "meets_target_mae": true,
+        "n_samples": 190370,
+        "rmse_min_per_km": 0.9409128464713674,
+        "target_status": "cumple"
+      },
+      "ridge": {
+        "mae_min_per_km": 0.2875655460074011,
+        "median_abs_error_min_per_km": 0.13604032015427947,
+        "meets_target_mae": true,
+        "n_samples": 190370,
+        "rmse_min_per_km": 1.0298189984116741,
+        "target_status": "cumple"
+      },
+      "xgboost": {
+        "mae_min_per_km": 0.20414699034700776,
+        "median_abs_error_min_per_km": 0.083597457036376,
+        "meets_target_mae": true,
+        "n_samples": 190370,
+        "rmse_min_per_km": 0.9183443273778318,
+        "target_status": "cumple"
+      }
+    },
+    "selected_model": "hist_gradient_boosting",
+    "test": {
+      "mae_min_per_km": 0.1951009883258517,
+      "median_abs_error_min_per_km": 0.07926909192546006,
+      "meets_target_mae": true,
+      "n_samples": 195535,
+      "rmse_min_per_km": 0.8049618604718001,
+      "target_status": "cumple"
+    }
+  }
+}

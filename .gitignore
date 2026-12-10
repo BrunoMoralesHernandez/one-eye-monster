@@ -18,8 +18,19 @@ venv/
 .coverage
 htmlcov/
 
-# Project data and serialized models (tracked via .gitkeep only)
+# Project data and serialized models
 data/*
 !data/.gitkeep
+!data/manifest.csv
+!data/samples/
+!data/raw/
+data/raw/*
+!data/raw/pmed_ubicacion.csv
+!data/processed/
+data/processed/*
+!data/processed/h2_quality_report.json
+!data/processed/h6_real_audit.json
+
 models/*
 !models/.gitkeep
+!models/m30-2024-v1/

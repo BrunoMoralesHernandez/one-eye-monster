@@ -1,0 +1,40 @@
+{
+  "model_version": "m30-2024-v1",
+  "sensor_id": 3488,
+  "window_local": [
+    "2026-12-10 16:00",
+    "2026-12-11 16:00"
+  ],
+  "repetitions": 30,
+  "hours_per_request": 24,
+  "latency_ms": {
+    "p50": 20.67,
+    "mean": 22.04,
+    "p95": 31.76,
+    "max": 34.14
+  },
+  "peak_rss_mb": 239.78,
+  "meets_p95_under_1s": true,
+  "meets_rss_under_4gb": true,
+  "artifact_sizes_bytes": {
+    "classifier.joblib": 2208392,
+    "evaluation.json": 10710,
+    "feature_pipeline.joblib": 11816,
+    "metadata.json": 16357,
+    "regressor.joblib": 580638
+  },
+  "artifact_total_mb": 2.7,
+  "environment": {
+    "os": "Linux 5.15.153.1-microsoft-standard-WSL2 (x86_64)",
+    "cpu_threads": 16,
+    "ram_total_gib": 7.54,
+    "python": "3.12.3",
+    "pandas": "3.1.2",
+    "numpy": "2.5.5",
+    "scikit_learn": "1.10.0",
+    "xgboost": "3.4.1",
+    "pyarrow": "26.0.1",
+    "textual": "8.2.8",
+    "rich": "unknown"
+  }
+}
